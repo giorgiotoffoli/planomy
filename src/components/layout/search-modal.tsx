@@ -115,6 +115,10 @@ export default function SearchModal({ setOpen }: SearchModalProps) {
     if (!normalizedQuery) return []
     return localEvents.filter((event) => [event.title, event.description, event.location, event.list?.title].filter(Boolean).some((value) => value!.toLocaleLowerCase().includes(normalizedQuery)))
   }, [localEvents, normalizedQuery])
+  const filteredLists = useMemo(() => {
+    if (!normalizedQuery) return []
+    return lists.filter((list) => list.title.toLocaleLowerCase().includes(normalizedQuery))
+  }, [lists, normalizedQuery])
 
   return (
     <Command>
@@ -133,8 +137,18 @@ export default function SearchModal({ setOpen }: SearchModalProps) {
           </div>
         ) : (
           <>
-            <CommandEmpty>No tasks or events found.</CommandEmpty>
+            <CommandEmpty>No tasks, events, or lists found.</CommandEmpty>
 
+        <CommandGroup heading={filteredLists.length ? 'Lists' : undefined}>
+          {filteredLists.map((list) => (
+            <Link key={list.id} href={`/lists/${list.id}?view=${list.default_view ?? 'list'}`} onClick={() => setOpen(false)}>
+              <CommandItem value={`list ${list.title}`}>
+                <ListEmoji emoji={list.emoji} />
+                <span className="truncate">{list.title}</span>
+              </CommandItem>
+            </Link>
+          ))}
+        </CommandGroup>
         <CommandGroup heading={filteredTasks.length !== 0 ? 'Tasks' : undefined}>
           {filteredTasks.map((task) => (
             <Link

@@ -12,6 +12,8 @@ import {
   Archive,
   CalendarDays,
   Home,
+  Inbox,
+  NotebookPen,
   SearchIcon,
 } from 'lucide-react'
 import { CommandDialog } from '@/components/ui/command'
@@ -34,6 +36,16 @@ const tabs: Tab[] = [
     title: 'Calendar',
     link: '/calendar',
     icon: <CalendarDays />,
+  },
+  {
+    title: 'Notes',
+    link: '/notes',
+    icon: <NotebookPen />,
+  },
+  {
+    title: 'Inbox',
+    link: '/inbox',
+    icon: <Inbox />,
   },
   {
     title: 'Deadlines',

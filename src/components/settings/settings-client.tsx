@@ -478,7 +478,7 @@ export default function SettingsClient({
   const [hasAccountPassword, setHasAccountPassword] = useState(initialHasAccountPassword)
   return (
     <div className="space-y-6">
-      <Card>
+      <Card id="appearance">
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
           <CardDescription>

@@ -26,14 +26,18 @@ import { LISTS_CHANGED, listMutationFromEvent } from '@/components/lists/mutatio
 import { applyListMutationToList } from '@/lib/live-mutations'
 import { Skeleton } from '@/components/ui/skeleton'
 
-export function NavLists({ lists }: { lists: List[] }) {
+export function NavLists({ lists, onNavigate }: { lists: List[]; onNavigate?: () => void }) {
   const { masterKey } = useE2EE()
   const pathname = usePathname()
   const [decryptedState, setDecryptedState] = useState<{
-    source: List[]
+    sourceSignature: string
     lists: List[]
   } | null>(null)
-  const isReady = decryptedState?.source === lists
+  const sourceSignature = JSON.stringify(
+    lists.map(({ id, title, emoji, default_view, color, user_id }) =>
+      [id, title, emoji, default_view, color, user_id]),
+  )
+  const isReady = decryptedState?.sourceSignature === sourceSignature
   const localLists = isReady ? decryptedState.lists : []
 
   useEffect(() => {
@@ -53,7 +57,7 @@ export function NavLists({ lists }: { lists: List[] }) {
         })),
       )
       if (!isCancelled) {
-        setDecryptedState({ source: lists, lists: decryptedLists })
+        setDecryptedState({ sourceSignature, lists: decryptedLists })
       }
     }
 
@@ -64,7 +68,7 @@ export function NavLists({ lists }: { lists: List[] }) {
     return () => {
       isCancelled = true
     }
-  }, [lists, masterKey])
+  }, [lists, masterKey, sourceSignature])
 
   useEffect(() => {
     const handleListsChanged = (event: Event) => {
@@ -104,6 +108,7 @@ export function NavLists({ lists }: { lists: List[] }) {
             >
               <Link
                 href={`/lists/${list.id}?view=${list.default_view ?? 'list'}`}
+                onNavigate={onNavigate}
                 prefetch
               >
                 <ListEmoji emoji={list.emoji} className="text-lg" />
