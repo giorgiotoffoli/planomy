@@ -5,7 +5,7 @@ import { matchesTaskSearch } from './tasks.ts'
 export type TaskCreationView =
   | { type: 'home'; preferences: HomeSourcePreferences; categories: Category[]; searchQuery: string }
   | { type: 'list'; listId: string }
-  | { type: 'all' | 'completed' | 'deadlines' }
+  | { type: 'all' | 'completed' | 'deadlines' | 'inbox' }
   | { type: 'today'; day: string }
 
 /** Evaluate the saved task against the same filters used to render its view. */
@@ -20,6 +20,8 @@ export function isCreatedTaskVisible(task: TaskWithList, view?: TaskCreationView
       return !task.completed && task.list_id === view.listId
     case 'all':
       return !task.completed
+    case 'inbox':
+      return !task.completed && task.list_id === null
     case 'completed':
       return task.completed
     case 'deadlines':

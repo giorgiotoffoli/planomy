@@ -9,14 +9,12 @@ import {
 import NavMain from './nav-main'
 import { ProfileButton } from './profile-button'
 import ListGroup from './list-group'
-import { getUserLists } from '@/components/lists/queries'
 import { SidebarBrand } from './sidebar-brand'
+import type { List } from '@/types'
 
-export async function AppSidebar() {
-  const lists = await getUserLists()
-
+export function AppSidebar({ lists }: { lists: List[] }) {
   return (
-    <Sidebar variant="sidebar" collapsible="icon">
+    <Sidebar mobileOnly>
       <SidebarHeader className="h-12 min-h-12 max-h-12 shrink-0 justify-center border-b border-sidebar-border px-3 py-0 group-data-[collapsible=icon]:px-2">
         <SidebarBrand />
       </SidebarHeader>

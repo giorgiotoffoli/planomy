@@ -13,6 +13,7 @@ import { useE2EE } from '@/components/e2ee/e2ee-provider'
 import { encryptString } from '@/lib/crypto/e2ee'
 import { toast } from 'sonner'
 import { ReactNode, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import CreateListForm from './create-list-form'
 import { createList } from '../actions'
 import { DialogTitle } from '@radix-ui/react-dialog'
@@ -20,10 +21,13 @@ import { normalizeListEmoji } from '@/lib/list-emojis'
 
 export default function CreateListDialog({
   children,
+  onCreated,
 }: {
   children: ReactNode
+  onCreated?: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const router = useRouter()
   const { masterKey } = useE2EE()
 
   async function handleSubmit(formData: FormData) {
@@ -47,6 +51,8 @@ export default function CreateListDialog({
 
     await createList(encryptedTitle, encryptedEmoji)
     setOpen(false)
+    if (onCreated) onCreated()
+    else router.refresh()
   }
 
   return (

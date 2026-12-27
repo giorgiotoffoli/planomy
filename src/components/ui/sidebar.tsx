@@ -95,8 +95,17 @@ function SidebarProvider({
 
   // Adds a keyboard shortcut to toggle the sidebar.
   React.useEffect(() => {
+    if (!isMobile) return
     const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target
+      const isEditing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          Boolean(target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]')))
+
       if (
+        !event.defaultPrevented &&
+        !isEditing &&
         event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
         (event.metaKey || event.ctrlKey)
       ) {
@@ -107,7 +116,7 @@ function SidebarProvider({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [toggleSidebar])
+  }, [isMobile, toggleSidebar])
 
   // We add a state so that we can do data-state="expanded" or "collapsed".
   // This makes it easier to style the sidebar with Tailwind classes.
@@ -155,6 +164,7 @@ function Sidebar({
   side = 'left',
   variant = 'sidebar',
   collapsible = 'offcanvas',
+  mobileOnly = false,
   className,
   children,
   ...props
@@ -162,8 +172,11 @@ function Sidebar({
   side?: 'left' | 'right'
   variant?: 'sidebar' | 'floating' | 'inset'
   collapsible?: 'offcanvas' | 'icon' | 'none'
+  mobileOnly?: boolean
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+
+  if (mobileOnly && !isMobile) return null
 
   if (collapsible === 'none') {
     return (

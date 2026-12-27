@@ -15,7 +15,7 @@ import { useState } from 'react'
 import { List } from '@/types'
 import CreateListDialog from '@/components/lists/create-list/create-list-dialog'
 
-export default function ListGroup({ lists }: { lists: List[] }) {
+export default function ListGroup({ lists, onNavigate }: { lists: List[]; onNavigate?: () => void }) {
   const [open, setOpen] = useState(true)
   return (
     <SidebarGroup className="mt-4 p-0">
@@ -50,7 +50,7 @@ export default function ListGroup({ lists }: { lists: List[] }) {
             </CreateListDialog>
           </div>
           <CollapsibleContent>
-            <NavLists lists={lists} />
+            <NavLists lists={lists} onNavigate={onNavigate} />
           </CollapsibleContent>
         </Collapsible>
       </SidebarGroupContent>

@@ -26,11 +26,16 @@ import {
   taskVisualMutationFromEvent,
   taskOrganizationChangeFromEvent,
 } from '../tasks/mutations'
-import { updateTaskCompleted as updateTaskCompletedAction } from '../tasks/actions'
+import { moveTask as moveTaskAction, updateTaskCompleted as updateTaskCompletedAction } from '../tasks/actions'
 import { getTasks } from '../tasks/queries'
 import { getListEvents, getListTasks } from '../lists/queries'
 import { Skeleton } from '../ui/skeleton'
 import { usePathname } from 'next/navigation'
+import Link from 'next/link'
+import { ArrowLeft, ChevronDown, Inbox } from 'lucide-react'
+import { useDndMonitor, useDroppable } from '@dnd-kit/core'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { toast } from 'sonner'
 import CollapsiblePageHeader from './header/collapsible-page-header'
 import HeaderViewToggle from './header/header-view-toggle'
@@ -55,6 +60,7 @@ import CreateTaskButton from '../tasks/create-task/create-task-button'
 import CreateTaskAction from '../tasks/create-task/create-task-action'
 import AgendaToggle from '@/components/agenda/agenda-toggle'
 import { ListEmoji } from '../lists/list-emoji'
+import listStyles from '@/components/lists/lists-experience.module.css'
 import Header from './header/app-header'
 import { applyTaskOrganizationChange } from '@/lib/tasks'
 import type { TaskCreationView } from '@/lib/task-creation'
@@ -96,6 +102,78 @@ interface TaskWorkspaceProps {
 }
 
 const EMPTY_CALENDAR_EVENTS: CalendarEventWithList[] = []
+
+function ListDropTarget({
+  task,
+  listId,
+  title,
+  emoji,
+  onMove,
+}: {
+  task: TaskWithList | null
+  listId: string | null
+  title: string
+  emoji?: string | null
+  onMove: (task: TaskWithList, listId: string | null) => void
+}) {
+  const { isOver, setNodeRef } = useDroppable({
+    id: `workspace-list-target:${listId ?? 'inbox'}`,
+    data: { kind: 'list-target', listId },
+    disabled: !task || task.list_id === listId,
+  })
+
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      className={listStyles.dropTarget}
+      data-over={isOver || undefined}
+      data-list-drop-target={listId ?? 'inbox'}
+      aria-label={task ? `Move ${task.title} to ${title}` : `Drop a task in ${title}`}
+      disabled={!task || task.list_id === listId}
+      onClick={() => { if (task) onMove(task, listId) }}
+    >
+      {listId ? <ListEmoji emoji={emoji ?? null} className="text-base" /> : <Inbox aria-hidden="true" />}
+      <span>{title}</span>
+    </button>
+  )
+}
+
+function ListDropTray({ lists }: { lists: List[] }) {
+  const [task, setTask] = useState<TaskWithList | null>(null)
+
+  useDndMonitor({
+    onDragStart({ active }) {
+      const data = active.data.current as { kind?: string; task?: TaskWithList } | undefined
+      setTask(data?.kind === 'task' ? data.task ?? null : null)
+    },
+    onDragEnd() { setTask(null) },
+    onDragCancel() { setTask(null) },
+  })
+
+  const targets = task ? lists.filter(list => list.id !== task.list_id) : lists
+  const showInbox = task?.list_id !== undefined && task.list_id !== null
+  const isActive = Boolean(task && (targets.length > 0 || showInbox))
+
+  const move = (activeTask: TaskWithList, listId: string | null) => {
+    void moveTaskAction(activeTask.id, listId, null).then(() => {
+      notifyTaskOrganizationChanged({ taskId: activeTask.id, listId, categoryId: null })
+      toast.success(listId ? 'Task moved to list' : 'Task moved to Inbox')
+    }).catch(error => {
+      toast.error(error instanceof Error ? error.message : 'Task could not be moved.')
+    })
+  }
+
+  return (
+    <div className={listStyles.dropTray} data-active={isActive} aria-hidden={!isActive} role="group" aria-label={task ? `Move ${task.title} to a list` : 'List move destinations'}>
+      <span className={listStyles.dropHint}>Move to</span>
+      {showInbox ? <ListDropTarget task={task} listId={null} title="Inbox" onMove={move} /> : null}
+      {targets.map(list => (
+        <ListDropTarget key={list.id} task={task} listId={list.id} title={list.title} emoji={list.emoji} onMove={move} />
+      ))}
+    </div>
+  )
+}
 
 function TaskWorkspaceSkeleton({
   usesPageHeader,
@@ -235,7 +313,7 @@ export default function TaskWorkspace({
   const taskLoadVersion = useRef(0)
   const dataDecryptVersion = useRef(0)
   const listScrollRootRef = useRef<HTMLDivElement>(null)
-  const taskView = pathName === '/completed' ? 'completed' : 'all'
+  const taskView = pathName === '/completed' ? 'completed' : pathName === '/inbox' ? 'inbox' : 'all'
   const creationView: TaskCreationView = listId
     ? { type: 'list', listId }
     : { type: taskView }
@@ -322,11 +400,14 @@ export default function TaskWorkspace({
       if (!change) return
 
       taskLoadVersion.current++
-      setLocalTasks((current) =>
-        current.map((task) =>
+      setLocalTasks((current) => {
+        const updated = current.map((task) =>
           applyTaskOrganizationChange(task, localLists, change),
-        ),
-      )
+        )
+        return pathName === '/inbox'
+          ? updated.filter((task) => task.list_id === null)
+          : updated
+      })
     }
 
     window.addEventListener(TASKS_CHANGED, handleTasksChanged)
@@ -347,7 +428,7 @@ export default function TaskWorkspace({
         handleTaskOrganizationChanged,
       )
     }
-  }, [listId, localLists, refreshTasks])
+  }, [listId, localLists, pathName, refreshTasks])
 
   useEffect(() => {
     if (!sortStorageKey) return
@@ -721,7 +802,7 @@ export default function TaskWorkspace({
   }
 
   const isListPage = listId !== null
-  const usesPageHeader = isListPage || pathName === '/completed'
+  const usesPageHeader = isListPage || pathName === '/completed' || pathName === '/inbox'
   const workspaceReady =
     decryptedSource?.tasks === tasks &&
     decryptedSource.lists === lists &&
@@ -750,7 +831,7 @@ export default function TaskWorkspace({
       {listId ? <EventList events={localEvents} lists={localLists} categories={localCategories} listId={listId} /> : null}
 
       {workspaceTasks.length === 0 && pathName === '/inbox' && (
-        <p>Nothing in Unsorted. Capture a task or enjoy the silence.</p>
+        <p>Your Inbox is clear. Capture a task to give it a place.</p>
       )}
 
       {workspaceTasks.length === 0 && pathName === '/all' && (
@@ -834,6 +915,7 @@ export default function TaskWorkspace({
   if (usesPageHeader) {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-background">
+        <ListDropTray lists={localLists} />
         <div
           ref={listScrollRootRef}
           className="min-h-0 flex-1 overflow-y-auto bg-background px-4 pb-5 pt-0 sm:px-6 sm:pb-6 sm:pt-8 lg:px-8"
@@ -857,7 +939,11 @@ export default function TaskWorkspace({
             <div className="mx-auto w-full max-w-360">
               <div className="mb-5 flex min-w-0 flex-col gap-4 py-2 sm:py-3">
                 <div className="flex min-w-0 items-center gap-3">
-                  <SidebarTrigger className="mt-1 md:hidden" />
+                  {listId ? (
+                    <Button variant="ghost" size="icon-sm" className="mt-1 shrink-0" asChild>
+                      <Link href="/lists" aria-label="Back to lists" title="Back to lists"><ArrowLeft aria-hidden="true" /></Link>
+                    </Button>
+                  ) : <SidebarTrigger className="mt-1 md:hidden" />}
                   {listId && (
                     <span className="flex size-[clamp(2rem,4vw,3.25rem)] shrink-0 items-center justify-center">
                       <ListEmoji
@@ -869,6 +955,22 @@ export default function TaskWorkspace({
                   <h1 className="min-w-0 break-words font-heading text-[clamp(2rem,4vw,3.25rem)] font-semibold leading-none tracking-[-0.055em] text-foreground">
                     {localHeaderTitle}
                   </h1>
+                  {listId && localLists.length > 1 ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button type="button" variant="ghost" size="icon-sm" aria-label="Switch list" title="Switch list"><ChevronDown aria-hidden="true" /></Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
+                        {localLists.map(list => (
+                          <DropdownMenuItem key={list.id} asChild>
+                            <Link href={`/lists/${list.id}?view=${list.default_view ?? 'list'}`}>
+                              <ListEmoji emoji={list.emoji} className="text-sm" />{list.title}
+                            </Link>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
                 </div>
                 <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
                   {localView === 'list' && (
