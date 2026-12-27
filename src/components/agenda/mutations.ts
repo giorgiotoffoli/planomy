@@ -2,7 +2,7 @@
 
 export const PLAN_TIME_CHANGED = 'planomy:plan-time-changed'
 
-export type PlanTimeChangeOrigin = 'agenda' | 'calendar'
+export type PlanTimeChangeOrigin = 'agenda' | 'calendar' | 'home'
 
 export function notifyPlanTimeChanged(origin: PlanTimeChangeOrigin) {
   window.dispatchEvent(new CustomEvent(PLAN_TIME_CHANGED, { detail: { origin } }))

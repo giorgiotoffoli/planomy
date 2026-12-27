@@ -14,6 +14,157 @@ export type Database = {
   }
   public: {
     Tables: {
+      note_folders: {
+        Row: {
+          accent: string | null
+          sort_position: number | null
+          created_at: string
+          id: string
+          name: string
+          parent_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          accent?: string | null
+          sort_position?: number | null
+          created_at?: string
+          id?: string
+          name: string
+          parent_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          accent?: string | null
+          sort_position?: number | null
+          created_at?: string
+          id?: string
+          name?: string
+          parent_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_folders_parent_owner_fkey"
+            columns: ["parent_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "note_folders"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      notes: {
+        Row: {
+          accent: string | null
+          sort_position: number | null
+          content: string
+          created_at: string
+          deleted_at: string | null
+          folder_id: string | null
+          id: string
+          pinned: boolean
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          accent?: string | null
+          sort_position?: number | null
+          content: string
+          created_at?: string
+          deleted_at?: string | null
+          folder_id?: string | null
+          id?: string
+          pinned?: boolean
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          accent?: string | null
+          sort_position?: number | null
+          content?: string
+          created_at?: string
+          deleted_at?: string | null
+          folder_id?: string | null
+          id?: string
+          pinned?: boolean
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notes_folder_owner_fkey"
+            columns: ["folder_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "note_folders"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      note_tags: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      note_tag_links: {
+        Row: {
+          created_at: string
+          note_id: string
+          tag_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          note_id: string
+          tag_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          note_id?: string
+          tag_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_tag_links_note_owner_fkey"
+            columns: ["note_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "notes"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "note_tag_links_tag_owner_fkey"
+            columns: ["tag_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "note_tags"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       daily_task_selections: {
         Row: {
           created_at: string

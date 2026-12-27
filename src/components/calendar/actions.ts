@@ -1,5 +1,6 @@
 'use server'
 
+import { MINUTE, SLOT_MINUTES } from '@/lib/agenda'
 import { createClient } from '@/lib/supabase/server'
 import { validateCalendarRange, type CalendarRangeInput } from '@/lib/events'
 import { getEventsInRange } from '@/components/events/actions'
@@ -30,13 +31,14 @@ async function getScheduledTasks(
   userId: string,
   range: ReturnType<typeof validateCalendarRange>,
 ) {
+  const precedingStart = new Date(Date.parse(range.startsAt) - SLOT_MINUTES * MINUTE).toISOString()
   const scheduledTasks = await supabase
     .from('task_time_blocks')
     .select(scheduledSelection)
     .eq('user_id', userId)
     .lt('starts_at', range.endsAt)
     .or(
-      `ends_at.gt.${range.startsAt},and(ends_at.is.null,starts_at.gte.${range.startsAt})`,
+      `ends_at.gt.${range.startsAt},and(ends_at.is.null,starts_at.gt.${precedingStart})`,
     )
     .order('starts_at')
   if (scheduledTasks.error) throw new Error(scheduledTasks.error.message)
@@ -46,12 +48,29 @@ async function getScheduledTasks(
     .map(toAgendaBlock)
 }
 
+async function queryScheduleData(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  range: ReturnType<typeof validateCalendarRange>,
+  scheduledQuery = getScheduledTasks(supabase, userId, range),
+) {
+  const [events, lists, categories, scheduledTasks] = await Promise.all([
+    getEventsInRange(range),
+    supabase.from('lists').select('*').eq('user_id', userId),
+    getUserCategories(),
+    scheduledQuery,
+  ])
+  if (lists.error) throw new Error(lists.error.message)
+  return { scheduledTasks, events, lists: lists.data.map(toList), categories }
+}
+
 async function queryCalendarBaseData(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
   range: ReturnType<typeof validateCalendarRange>,
+  scheduledQuery?: ReturnType<typeof getScheduledTasks>,
 ) {
-  const [dueTasks, events, lists, categories, scheduledTasks] = await Promise.all([
+  const [dueTasks, schedule] = await Promise.all([
     supabase
       .from('tasks')
       .select(taskSelection)
@@ -61,25 +80,10 @@ async function queryCalendarBaseData(
       .lt('due_date', range.endsOn)
       .order('due_date')
       .order('due_time'),
-    getEventsInRange(range),
-    supabase
-      .from('lists')
-      .select('*')
-      .eq('user_id', userId),
-    getUserCategories(),
-    getScheduledTasks(supabase, userId, range),
+    queryScheduleData(supabase, userId, range, scheduledQuery),
   ])
-
   if (dueTasks.error) throw new Error(dueTasks.error.message)
-  if (lists.error) throw new Error(lists.error.message)
-
-  return {
-    dueTasks: dueTasks.data.map(toTaskWithList),
-    scheduledTasks,
-    events,
-    lists: lists.data.map(toList),
-    categories,
-  }
+  return { ...schedule, dueTasks: dueTasks.data.map(toTaskWithList) }
 }
 
 async function materializeCalendarRecurringTasks(
@@ -122,10 +126,15 @@ export async function getRecurringCalendarData(input: CalendarRangeInput) {
 export async function getCalendarRangeData(input: CalendarRangeInput) {
   const range = validateCalendarRange(input)
   const { supabase, user } = await authenticatedCalendarContext()
-  const base = await queryCalendarBaseData(supabase, user.id, range)
-  await materializeCalendarRecurringTasks(supabase, user.id, range)
-  return {
-    ...base,
-    scheduledTasks: await getScheduledTasks(supabase, user.id, range),
-  }
+  const scheduled = materializeCalendarRecurringTasks(supabase, user.id, range)
+    .then(() => getScheduledTasks(supabase, user.id, range))
+  return queryCalendarBaseData(supabase, user.id, range, scheduled)
+}
+
+export async function getCalendarScheduleData(input: CalendarRangeInput) {
+  const range = validateCalendarRange(input)
+  const { supabase, user } = await authenticatedCalendarContext()
+  const scheduled = materializeCalendarRecurringTasks(supabase, user.id, range)
+    .then(() => getScheduledTasks(supabase, user.id, range))
+  return queryScheduleData(supabase, user.id, range, scheduled)
 }

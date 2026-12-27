@@ -68,9 +68,12 @@ export async function selectTaskForDay(taskId: string, date: string) {
   const { supabase, user } = await authenticatedClient()
   const { data: task } = await supabase.from('tasks').select('id').eq('id', taskId).eq('user_id', user.id).maybeSingle()
   if (!task) throw new Error('Task not found')
-  const { error } = await supabase.from('daily_task_selections').upsert({ user_id: user.id, task_id: taskId, selected_date: date }, { onConflict: 'user_id,task_id,selected_date', ignoreDuplicates: true })
+  const { data, error } = await supabase.from('daily_task_selections')
+    .upsert({ user_id: user.id, task_id: taskId, selected_date: date }, { onConflict: 'user_id,task_id,selected_date', ignoreDuplicates: true })
+    .select('task_id')
   if (error) throw todayDatabaseError(error)
   revalidatePath('/today')
+  return data.length > 0
 }
 
 export async function removeTaskFromDay(taskId: string, date: string) {

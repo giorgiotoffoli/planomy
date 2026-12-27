@@ -14,6 +14,7 @@ import type {
   ReactNode,
 } from 'react'
 import { GripVertical } from 'lucide-react'
+import type { TaskOccurrenceContext } from '@/components/tasks/task-form/task-occurrence-context'
 import { inheritedColorStyle } from '@/lib/list-colors'
 
 export const TASK_EXIT_ANIMATION_MS = 300
@@ -37,6 +38,9 @@ interface TaskItemProps {
   isInbox: boolean
   highlighted: boolean
   canReorder: boolean
+  canDrag?: boolean
+  extraMenuItems?: ReactNode
+  occurrence?: TaskOccurrenceContext
   dragScope?: string
   handleOnReorder?: (activeId: string, overId: string) => void
   leadingBadge?: ReactNode
@@ -73,6 +77,9 @@ export function TaskItem({
   shouldHideCompleted,
   isInbox,
   canReorder,
+  canDrag = false,
+  extraMenuItems,
+  occurrence,
   dragScope,
   handleOnReorder,
   leadingBadge,
@@ -106,7 +113,7 @@ export function TaskItem({
       draggable:
         task.id.startsWith('temp-') ||
         dragDisabled ||
-        (!canReorder && !wholeRowDraggable),
+        (!canReorder && !canDrag && !wholeRowDraggable),
       droppable: !canReorder,
     },
     data: {
@@ -190,12 +197,12 @@ export function TaskItem({
                 homeWidgetStyle ? 'h-7 pt-0.5' : 'h-6',
               )}
             >
-              {canReorder && (
+              {(canReorder || canDrag) && (
                 <button
                   ref={setActivatorNodeRef}
                   {...attributes}
                   {...listeners}
-                  aria-label={`Drag ${task.title} to reorder or schedule`}
+                  aria-label={canReorder ? `Drag ${task.title} to reorder or schedule` : `Drag ${task.title} to schedule`}
                   className="touch-none cursor-grab rounded text-muted-foreground focus-visible:ring-2"
                 >
                   <GripVertical className="size-3.5" />
@@ -246,6 +253,8 @@ export function TaskItem({
                 handleOnFocus={handleOnFocus}
                 handleOnStash={handleOnStash}
                 categories={categories}
+                occurrence={occurrence}
+                extraItems={extraMenuItems}
                 handleOnChangeCategory={handleOnChangeCategory}
               >
                 <Button

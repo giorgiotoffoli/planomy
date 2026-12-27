@@ -12,6 +12,7 @@ import {
 import { Category, List, TaskWithList } from '@/types'
 import { ReactNode } from 'react'
 import { useState } from 'react'
+import type { TaskOccurrenceContext } from '../../task-form/task-occurrence-context'
 import { TaskEditDialog } from './task-edit-dialog'
 import { Check, Edit, ListEnd, Package, PackageOpen, Tag, Star } from 'lucide-react'
 import { TaskEditMoveList } from './task-edit-move-list'
@@ -23,6 +24,8 @@ interface TaskEditDropdownProps {
   lists: List[]
   currentListId: string | null
   children: ReactNode
+  extraItems?: ReactNode
+  occurrence?: TaskOccurrenceContext
   handleOnDueDateChange: (taskId: string, newDueDate: string) => void
   handleOnNotesChange: (taskId: string, notes: string) => void
   handleOnDelete: (taskId: string) => void
@@ -41,6 +44,8 @@ export function TaskEditDropdown({
   lists,
   currentListId,
   children,
+  extraItems,
+  occurrence,
   handleOnDueDateChange,
   handleOnNotesChange,
   handleOnDelete,
@@ -60,6 +65,7 @@ export function TaskEditDropdown({
         lists={lists}
         categories={categories}
         currentListId={currentListId}
+        occurrence={occurrence}
         open={editOpen}
         onOpenChange={setEditOpen}
         handleOnDueDateChange={handleOnDueDateChange}
@@ -74,6 +80,7 @@ export function TaskEditDropdown({
             Edit
           </DropdownMenuItem>
 
+          {extraItems}
           <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <ListEnd />

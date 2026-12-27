@@ -13,6 +13,7 @@ export default function CalendarItemContent({
   planProgress,
   interactionPreview = false,
   onToggleComplete,
+  onOpen,
 }: {
   item: CalendarItem
   timeFormat: TimeFormat
@@ -22,6 +23,7 @@ export default function CalendarItemContent({
   planProgress?: number
   interactionPreview?: boolean
   onToggleComplete?: () => void
+  onOpen?: () => void
 }) {
   if (item.kind === 'due-task') {
     return (
@@ -67,9 +69,11 @@ export default function CalendarItemContent({
           ) : (
             <span className="planomy-scheduled-task-marker" aria-hidden="true" />
           )}
-          <span className={item.task.completed ? 'line-through opacity-70' : ''}>
-            {item.task.title}
-          </span>
+          {onOpen ? (
+            <button type="button" onClick={onOpen} className={`min-w-0 truncate rounded-sm text-left hover:underline ${item.task.completed ? 'line-through opacity-70' : ''}`}>
+              {item.task.title}
+            </button>
+          ) : <span className={item.task.completed ? 'line-through opacity-70' : ''}>{item.task.title}</span>}
         </div>
         {!compact ? (
           <span className={`planomy-calendar-block-time ${interactionPreview ? 'is-live-preview' : ''}`}>
