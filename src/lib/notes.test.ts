@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  decodeNoteValue,
+  encodeNoteValue,
   flattenFolders,
   insertionPosition,
   matchesNoteSearch,
@@ -102,4 +104,14 @@ test('manual insertion keeps remaining notes in order and preserves other sort m
   assert.deepEqual(sortNotes(items, 'modified').map(({ id }) => id), ['c', 'b', 'a'])
   assert.equal(insertionPosition(items, 'c', 'a'), -1)
   assert.equal(insertionPosition(items, 'c'), 3)
+})
+
+test('empty note text gets an encrypted payload value and restores as empty text', () => {
+  const encoded = encodeNoteValue('')
+  assert.notEqual(encoded, '')
+  assert.equal(encodeNoteValue('Field notes'), 'Field notes')
+  assert.equal(decodeNoteValue(encoded), '')
+  assert.equal(decodeNoteValue('Field notes'), 'Field notes')
+  const reservedPrefix = '\u0000planomy:notes:literal:v1:author text'
+  assert.equal(decodeNoteValue(encodeNoteValue(reservedPrefix)), reservedPrefix)
 })

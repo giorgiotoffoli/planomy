@@ -12,6 +12,8 @@ import type {
 } from '@planomy/types'
 import type { Database, Json, Tables } from '@planomy/lib/supabase/database-types'
 import type { WrappedMasterKeyPayload } from '@planomy/lib/crypto/e2ee'
+import type { NativeNotesDataSource } from '@/features/notes/supabase-source'
+import { createSupabaseNotesSource } from '@/features/notes/supabase-source'
 import * as Crypto from 'expo-crypto'
 import {
   defaultHomeSourcePreferences,
@@ -254,13 +256,15 @@ export function createSupabaseHomeSource(
   client: NativeClient,
   userId: string,
   masterKey: Uint8Array,
-): HomeDataSource {
+): HomeDataSource & { notes: NativeNotesDataSource } {
   let disposed = false
   let currentDay = new Date().toISOString().slice(0, 10)
 
   function assertActive() {
     if (disposed) throw new Error('Your vault is locked. Unlock it to continue.')
   }
+
+  const notes = createSupabaseNotesSource(client, userId, masterKey, assertActive)
 
   async function read(day: string): Promise<HomeSnapshot> {
     assertActive()
@@ -572,6 +576,7 @@ export function createSupabaseHomeSource(
 
   return {
     mode: 'vault' as const,
+    notes,
     read,
     persistSourcePreference,
     async execute(command: HomeCommand) {
@@ -599,6 +604,7 @@ export function createSupabaseHomeSource(
     dispose() {
       if (disposed) return
       disposed = true
+      notes.dispose()
       nativeE2EE.disposeMasterKey(masterKey)
     },
   }

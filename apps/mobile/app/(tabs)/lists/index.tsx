@@ -64,12 +64,12 @@ export default function ListsScreen() {
               />
             )
           })}
-          <SectionHeader title="Unsorted" subtitle="Tasks without a list" />
+          <SectionHeader title="Inbox" subtitle="Tasks without a list" />
           <ListRow
-            list={{ title: 'Unsorted', emoji: null, color: 'blue' }}
+            list={{ title: 'Inbox', emoji: null, color: 'blue' }}
             icon={unsortedIcon}
             taskCount={unsortedCount}
-            onPress={() => router.push({ pathname: '/lists/[id]', params: { id: 'unsorted' } })}
+            onPress={() => router.push({ pathname: '/lists/[id]', params: { id: 'inbox' } })}
           />
           {!data.lists.length && !unsortedCount ? (
             <AppText style={styles.hint} tone="secondary">

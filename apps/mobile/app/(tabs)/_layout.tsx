@@ -52,6 +52,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />
         <NativeTabs.Trigger.Label>Calendar</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="notes" accessibilityLabel="Notes">
+        <NativeTabs.Trigger.Icon sf="note.text" md="note_alt" />
+        <NativeTabs.Trigger.Label>Notes</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="lists" accessibilityLabel="Lists">
         <NativeTabs.Trigger.Icon sf="list.bullet" md="list" />
         <NativeTabs.Trigger.Label>Lists</NativeTabs.Trigger.Label>

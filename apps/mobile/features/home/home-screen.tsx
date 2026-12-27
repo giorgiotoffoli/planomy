@@ -662,10 +662,7 @@ export function HomeScreen() {
                       disabled={status !== 'ready'}
                       onPress={() => setSourcesPresented(true)}
                     />
-                    <AndroidMoreHeaderButton
-                      includeArchive
-                      archiveDisabled={status !== 'ready'}
-                    />
+                    <AndroidMoreHeaderButton />
                     {mode === 'vault' ? (
                       <AndroidToolbarButton
                         name={{
@@ -684,8 +681,6 @@ export function HomeScreen() {
       />
 
       <NativeTabToolbar
-        includeArchive
-        archiveDisabled={status !== 'ready'}
         onChooseHomeSources={() => setSourcesPresented(true)}
         homeSourcesDisabled={status !== 'ready'}
       />

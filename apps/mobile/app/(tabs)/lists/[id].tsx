@@ -60,11 +60,12 @@ export default function ListDetailScreen() {
   const colors = useHomeTheme()
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({})
   const [showHiddenEvents, setShowHiddenEvents] = useState(false)
-  const unsorted = id === 'unsorted'
+  const inbox = id === 'inbox'
+  const unsorted = inbox || id === 'unsorted'
   const list = data?.lists.find((item) => item.id === id)
   const exists = unsorted || Boolean(list)
   const listHeaderColor = unsorted ? listIdentityColors.blue : list ? listIdentityColors[list.color] : colors.text
-  const title = unsorted ? 'Unsorted' : list?.title ?? 'List'
+  const title = inbox ? 'Inbox' : unsorted ? 'Unsorted' : list?.title ?? 'List'
 
   const categories = useMemo(
     () => (data?.categories ?? [])

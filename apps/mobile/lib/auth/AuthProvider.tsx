@@ -14,6 +14,7 @@ import * as ExpoLinking from 'expo-linking'
 import * as WebBrowser from 'expo-web-browser'
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js'
 import type { HomeDataSource } from '@/features/home/model'
+import type { NativeNotesDataSource } from '@/features/notes/supabase-source'
 import { createSupabaseHomeSource, fetchNativeVaultKeychain, unlockNativeVault } from '@/features/home/supabase-source'
 import { biometricVaultAvailable, enableBiometricVault, isBiometricVaultEnabled, readBiometricVault, removeBiometricVault } from '@/lib/vault/biometric-vault'
 import { nativeE2EE } from '@/lib/vault/native-crypto'
@@ -45,7 +46,8 @@ export type AuthActionResult =
 
 type AuthContextValue = {
   state: AuthState
-  homeSource: HomeDataSource | null
+  homeSource: NativeHomeSource | null
+  notesSource: NativeNotesDataSource | null
   notice: string | null
   clearNotice: () => void
   signInWithPassword: (email: string, password: string) => Promise<AuthActionResult>
@@ -69,6 +71,8 @@ type AuthContextValue = {
   signOut: () => Promise<AuthActionResult>
   deleteAccount: (password: string, confirmation: string) => Promise<AuthActionResult>
 }
+
+type NativeHomeSource = HomeDataSource & { notes: NativeNotesDataSource }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 const SESSION_STORAGE_ERROR = 'Could not safely save the sign-in session. Try again.'
@@ -123,11 +127,12 @@ async function verifySavedSession(session: Session) {
 export function AuthProvider({ children }: PropsWithChildren) {
   const [state, dispatch] = useReducer(reduceAuthState, providerInitialState)
   const [notice, setNotice] = useState<string | null>(nativeSupabaseConfigurationError)
-  const [homeSource, setHomeSource] = useState<HomeDataSource | null>(null)
+  const [homeSource, setHomeSource] = useState<NativeHomeSource | null>(null)
+  const notesSource = homeSource?.notes ?? null
   const [vaultStatus, setVaultStatus] = useState<VaultStatus>('checking')
   const [vaultStatusUserId, setVaultStatusUserId] = useState<string | null>(null)
   const [requiresAccountPassword, setRequiresAccountPassword] = useState(false)
-  const homeSourceRef = useRef<HomeDataSource | null>(null)
+  const homeSourceRef = useRef<NativeHomeSource | null>(null)
   const unlockInProgress = useRef(false)
   const unlockGeneration = useRef(0)
   const stateRef = useRef<AuthState>(providerInitialState)
@@ -922,6 +927,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const value = useMemo<AuthContextValue>(() => ({
     state,
     homeSource,
+    notesSource,
     notice,
     clearNotice,
     signInWithPassword,
@@ -944,7 +950,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     lockVault,
     signOut,
     deleteAccount,
-  }), [state, homeSource, notice, clearNotice, signInWithPassword, updateAccountPassword, signInWithGoogle, signInWithApple, requestEmailCode, verifyEmailCode, currentVaultStatus, requiresAccountPassword, refreshVaultStatus, createVault, unlockVault, unlockWithBiometrics, enableBiometrics, disableBiometrics, biometricAvailable, biometricEnabled, signingOut, lockVault, signOut, deleteAccount])
+  }), [state, homeSource, notesSource, notice, clearNotice, signInWithPassword, updateAccountPassword, signInWithGoogle, signInWithApple, requestEmailCode, verifyEmailCode, currentVaultStatus, requiresAccountPassword, refreshVaultStatus, createVault, unlockVault, unlockWithBiometrics, enableBiometrics, disableBiometrics, biometricAvailable, biometricEnabled, signingOut, lockVault, signOut, deleteAccount])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

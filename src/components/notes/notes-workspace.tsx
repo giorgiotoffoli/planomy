@@ -80,6 +80,8 @@ import {
 import type { NoteTagLink } from './actions'
 import {
   parseNoteDocument,
+  encodeNoteValue,
+  decodeNoteValue,
   flattenFolders,
   type NoteSort,
   type PlainFolder,
@@ -301,8 +303,8 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
         if (!draft) return true
         try {
           const [titleCiphertext, contentCiphertext] = await Promise.all([
-            encryptString(draft.title, masterKey),
-            encryptString(JSON.stringify(draft.content), masterKey),
+            encryptString(encodeNoteValue(draft.title), masterKey),
+            encryptString(encodeNoteValue(JSON.stringify(draft.content)), masterKey),
           ])
           const updatedAt = await updateNote(noteId, { titleCiphertext, contentCiphertext })
 
@@ -342,8 +344,8 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
       if (!masterKey) return
       try {
         const [titleCiphertext, contentCiphertext] = await Promise.all([
-          encryptString(draft.title, masterKey),
-          encryptString(JSON.stringify(draft.content), masterKey),
+          encryptString(encodeNoteValue(draft.title), masterKey),
+          encryptString(encodeNoteValue(JSON.stringify(draft.content)), masterKey),
         ])
         if (pendingDraftsRef.current.get(noteId)?.version !== draft.version) return
         writeRecoveryDraft(noteId, {
@@ -406,8 +408,8 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
       const [decryptedNotes, decryptedFolders, decryptedTags] = await Promise.all([
         Promise.all(encrypted.notes.map(async (note) => {
           const [title, body] = await Promise.all([
-            decryptString(note.title, masterKey),
-            decryptString(note.content, masterKey),
+            decryptString(note.title, masterKey).then(decodeNoteValue),
+            decryptString(note.content, masterKey).then(decodeNoteValue),
           ])
           let content = parseNoteDocument(body)
           let displayTitle = title
@@ -415,8 +417,8 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
           if (recovery && recovery.updatedAt >= Date.parse(note.updated_at)) {
             try {
               const [recoveredTitle, recoveredBody] = await Promise.all([
-                decryptString(recovery.titleCiphertext, masterKey),
-                decryptString(recovery.contentCiphertext, masterKey),
+                decryptString(recovery.titleCiphertext, masterKey).then(decodeNoteValue),
+                decryptString(recovery.contentCiphertext, masterKey).then(decodeNoteValue),
               ])
               displayTitle = recoveredTitle
               content = parseNoteDocument(recoveredBody)
@@ -436,11 +438,11 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
         })),
         Promise.all(encrypted.folders.map(async (folder) => ({
           ...folder,
-          name: await decryptString(folder.name, masterKey),
+          name: decodeNoteValue(await decryptString(folder.name, masterKey)),
         }))),
         Promise.all(encrypted.tags.map(async (tag) => ({
           ...tag,
-          name: await decryptString(tag.name, masterKey),
+          name: decodeNoteValue(await decryptString(tag.name, masterKey)),
         }))),
       ])
 
@@ -585,8 +587,8 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
     try {
       const title = `${note.title.trim() || 'Untitled'} copy`
       const [titleCiphertext, contentCiphertext] = await Promise.all([
-        encryptString(title, masterKey),
-        encryptString(JSON.stringify(note.content), masterKey),
+        encryptString(encodeNoteValue(title), masterKey),
+        encryptString(encodeNoteValue(JSON.stringify(note.content)), masterKey),
       ])
       const row = await createNote({ titleCiphertext, contentCiphertext, folderId: note.folder_id, accent: note.accent ?? undefined })
       const duplicate: PlainNote = { ...row, title, content: note.content }
@@ -773,7 +775,7 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
     event.preventDefault()
     if (!masterKey || !folderDialog || !folderInput.trim()) return
     try {
-      const encryptedName = await encryptString(folderInput.trim(), masterKey)
+      const encryptedName = await encryptString(encodeNoteValue(folderInput.trim()), masterKey)
       if (folderDialog.mode === 'create') {
         const row = await createNoteFolder(encryptedName, folderDialog.parentId)
         setCollection((current) => ({ ...current, folders: [...current.folders, { ...row, name: folderInput.trim() }] }))
@@ -831,7 +833,7 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
     event.preventDefault()
     if (!masterKey || !tagDialog || !tagInput.trim()) return
     try {
-      const encryptedName = await encryptString(tagInput.trim(), masterKey)
+      const encryptedName = await encryptString(encodeNoteValue(tagInput.trim()), masterKey)
       if (tagDialog.mode === 'create') {
         const row = await createNoteTag(encryptedName)
         setCollection((current) => ({ ...current, tags: [...current.tags, { ...row, name: tagInput.trim() }] }))
@@ -858,7 +860,7 @@ export default function NotesWorkspace({ initialNoteId, focusTitle = false }: {
       return existing
     }
     try {
-      const row = await createNoteTag(await encryptString(name, masterKey))
+      const row = await createNoteTag(await encryptString(encodeNoteValue(name), masterKey))
       const tag = { ...row, name }
       setCollection((current) => ({ ...current, tags: [...current.tags, tag] }))
       return tag

@@ -3,8 +3,9 @@ import { webcrypto } from 'node:crypto'
 import { test } from 'node:test'
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { fromByteArray } from 'base64-js'
+import { fromByteArray, toByteArray } from 'base64-js'
 import { createE2EEProtocol, type VaultCryptoPrimitives } from './e2ee-protocol.ts'
+import { decodeNoteValue, encodeNoteValue } from '../../../../src/lib/notes.ts'
 
 const subtle = webcrypto.subtle
 
@@ -85,6 +86,58 @@ test('native protocol reads the existing Web Crypto keychain and task cipher for
     await protocol.decryptString(mobileEncrypted, fixture.masterKey),
     'Saved from mobile',
   )
+})
+
+test('web and native E2EE can exchange encrypted note fields and empty titles', async () => {
+  const protocol = createE2EEProtocol(webCryptoPrimitives)
+  const key = Uint8Array.from({ length: 32 }, (_, index) => index + 11)
+  const fields = [
+    ['title', 'Field journal'],
+    ['content', JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Cross platform note body 🪴' }] }] })],
+    ['folder', 'Research archive'],
+    ['tag', 'field work'],
+    ['empty title', ''],
+  ] as const
+
+  async function encryptWithWebCrypto(value: string, sequence: number) {
+    const iv = Uint8Array.from({ length: 12 }, (_, index) => sequence + index)
+    const keyObject = await subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt'])
+    const ciphertext = new Uint8Array(await subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      keyObject,
+      new TextEncoder().encode(encodeNoteValue(value)),
+    ))
+    return `e2ee:v1:${fromByteArray(iv)}:${fromByteArray(ciphertext)}`
+  }
+
+  async function decryptWithWebCrypto(value: string) {
+    const [, version, encodedIv, encodedCiphertext] = value.split(':')
+    assert.equal(version, 'v1')
+    const keyObject = await subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt'])
+    const plaintext = await subtle.decrypt(
+      { name: 'AES-GCM', iv: toByteArray(encodedIv) },
+      keyObject,
+      toByteArray(encodedCiphertext),
+    )
+    return decodeNoteValue(new TextDecoder().decode(plaintext))
+  }
+
+  for (const [field, plaintext] of fields) {
+    const webCiphertext = await encryptWithWebCrypto(plaintext, field.length + 1)
+    assert.equal(
+      decodeNoteValue(await protocol.decryptString(webCiphertext, key)),
+      plaintext,
+      `native app can read web encrypted ${field}`,
+    )
+
+    const nativeCiphertext = await protocol.encryptString(encodeNoteValue(plaintext), key)
+    assert.equal(
+      await decryptWithWebCrypto(nativeCiphertext),
+      plaintext,
+      `web app can read native encrypted ${field}`,
+    )
+  }
+  key.fill(0)
 })
 
 test('native protocol creates a keychain payload that Web Crypto can unlock', async () => {
