@@ -23,6 +23,7 @@ import type { QuickCreateInput } from '@/components/calendar/calendar-quick-crea
 import {
   createTask as createTaskAction,
   deleteTask as deleteTaskAction,
+  moveTask as moveTaskAction,
   updateTaskCompleted as updateTaskCompletedAction,
 } from '@/components/tasks/actions'
 import { updateTaskOccurrenceCompleted } from '@/components/tasks/recurrence-actions'
@@ -31,6 +32,7 @@ import {
   TASK_ORGANIZATION_CHANGED,
   TASKS_CHANGED,
   notifyTasksChanged,
+  notifyTaskOrganizationChanged,
   taskVisualMutationFromEvent,
   taskOrganizationChangeFromEvent,
 } from '@/components/tasks/mutations'
@@ -187,7 +189,7 @@ export default function AgendaProvider({ children }: { children: ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const plannerAvailable =
-    pathname !== '/calendar' && !pathname.startsWith('/calendar/')
+    pathname !== '/home' && pathname !== '/calendar' && !pathname.startsWith('/calendar/')
   const [open, setOpenState] = useState(false)
   const [day, setDay] = useState(() => localDateKey())
   const systemDayRef = useRef(localDateKey())
@@ -248,22 +250,18 @@ export default function AgendaProvider({ children }: { children: ReactNode }) {
         const wideEnoughForDockedAgenda = window.matchMedia('(min-width: 1280px)').matches
         const saved = localStorage.getItem('planomy:agenda:open')
         setOpenState(
-          wideEnoughForDockedAgenda && (
-            saved === null ? pathname === '/home' : saved === 'true'
-          ),
+          plannerAvailable && wideEnoughForDockedAgenda && saved === 'true',
         )
       } catch {
-        setOpenState(pathname === '/home' && window.matchMedia('(min-width: 1280px)').matches)
+        setOpenState(false)
       }
     }, 0)
     return () => clearTimeout(timeout)
-  }, [pathname])
+  }, [plannerAvailable])
   useEffect(() => {
     const breakpoint = window.matchMedia('(min-width: 1280px)')
     const syncAgendaLayout = () => {
-      if (!breakpoint.matches) {
-        // Keep the narrow Home workspace available for starting a task drag.
-        // The Agenda opens again from DndContext once a Home task is picked up.
+      if (!plannerAvailable || !breakpoint.matches) {
         setOpenState(false)
         return
       }
@@ -278,7 +276,7 @@ export default function AgendaProvider({ children }: { children: ReactNode }) {
     }
     breakpoint.addEventListener('change', syncAgendaLayout)
     return () => breakpoint.removeEventListener('change', syncAgendaLayout)
-  }, [])
+  }, [plannerAvailable])
 
   const reload = useCallback(async () => {
     if (!masterKey) return
@@ -844,9 +842,17 @@ export default function AgendaProvider({ children }: { children: ReactNode }) {
   function finishDrag(event: DragEndEvent) {
     const next = proposal(event)
     const source = event.active.data.current as AgendaDrag | undefined
-    const target = event.over?.data.current as { kind?: string; categoryId?: string | null } | undefined
+    const target = event.over?.data.current as { kind?: string; categoryId?: string | null; listId?: string | null } | undefined
 
-    if (source?.kind === 'task' && source.changeCategory &&
+    if (source?.kind === 'task' && target?.kind === 'list-target' && source.task.list_id !== target.listId) {
+      void moveTaskAction(source.task.id, target.listId ?? null, null).then(() => {
+        notifyTaskOrganizationChanged({ taskId: source.task.id, listId: target.listId ?? null, categoryId: null })
+        notifyTasksChanged()
+        toast.success(target.listId ? 'Task moved to list' : 'Task moved to Inbox')
+      }).catch(error => {
+        toast.error(error instanceof Error ? error.message : 'Task could not be moved.')
+      })
+    } else if (source?.kind === 'task' && source.changeCategory &&
       (target?.kind === 'task-category' || target?.kind === 'task') &&
       source.categoryId !== (target.categoryId ?? null)) {
       void source.changeCategory(source.task.id, target.categoryId ?? null).catch(error => {
@@ -863,14 +869,18 @@ export default function AgendaProvider({ children }: { children: ReactNode }) {
   return <AgendaContext.Provider value={{ open, setOpen, day, setDay, blocks: loaded.day === day ? loaded.blocks : [], dueTasks: loaded.day === day ? loaded.dueTasks : [], events: loaded.day === day ? loaded.events : [], attention: loaded.attention, lists: loaded.lists, categories: loaded.categories, loading: loading || (loaded.day !== day && !error), error, reload, save, remove, removeTask, skip, complete, create, busy, preview }}>
     <DndContext sensors={sensors} collisionDetection={args => {
       // Pointer drags must actually enter a target; keyboard drags use nearest target.
-      const candidates = args.droppableContainers.filter(container => dragIntent(args.active.data.current ?? {}, container.data.current) !== 'none')
+      const candidates = args.droppableContainers.filter(container => {
+        const source = args.active.data.current
+        const target = container.data.current
+        return dragIntent(source ?? {}, target) !== 'none' ||
+          (source?.kind === 'task' && target?.kind === 'list-target' && source.task?.list_id !== target.listId)
+      })
       return args.pointerCoordinates ? pointerWithin({ ...args, droppableContainers: candidates }) : closestCenter({ ...args, droppableContainers: candidates })
     }} onDragStart={event => {
       const source = event.active.data.current as AgendaDrag
       setDrag(source)
-      if (source.kind === 'task' && source.scope === 'home') setOpen(true)
     }} onDragOver={event => setPreview(proposal(event))} onDragEnd={finishDrag} onDragCancel={() => { setDrag(null); setPreview(null) }}>
-      <div className="flex h-dvh min-w-0 overflow-hidden">
+      <div className="flex h-[calc(100dvh-var(--workspace-dock-clearance,0px))] min-w-0 overflow-hidden">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background selection:bg-primary selection:text-primary-foreground">{children}</main>
         {plannerAvailable ? <AgendaPanel /> : null}
       </div>

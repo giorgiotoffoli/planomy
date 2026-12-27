@@ -81,9 +81,10 @@ export async function saveTimeBlock(
   endsAt: string | null,
   blockId?: string,
   occurrenceId?: string | null,
+  preserveOpenEnd = false,
 ) {
   const start = Date.parse(startsAt)
-  const normalizedEndsAt = endsAt ?? (
+  const normalizedEndsAt = preserveOpenEnd ? endsAt : endsAt ?? (
     Number.isFinite(start)
       ? new Date(start + SLOT_MINUTES * MINUTE).toISOString()
       : null
