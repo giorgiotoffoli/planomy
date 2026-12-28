@@ -3,6 +3,7 @@ import type {
   AgendaBlock,
   CalendarEventWithList,
   Category,
+  DailySelection,
   EventOccurrenceException,
   List,
   RecurrenceRule,
@@ -14,6 +15,8 @@ import type { Database, Json, Tables } from '@planomy/lib/supabase/database-type
 import type { WrappedMasterKeyPayload } from '@planomy/lib/crypto/e2ee'
 import type { NativeNotesDataSource } from '@/features/notes/supabase-source'
 import { createSupabaseNotesSource } from '@/features/notes/supabase-source'
+import type { NativeListsDataSource } from '@/features/lists/supabase-source'
+import { createSupabaseListsSource } from '@/features/lists/supabase-source'
 import * as Crypto from 'expo-crypto'
 import {
   defaultHomeSourcePreferences,
@@ -31,6 +34,7 @@ import { isListColor } from '@planomy/lib/list-colors'
 import type {
   HomeCommand,
   HomeDataSource,
+  HomeEventDraft,
   HomeSnapshot,
   HomeSourcePreferenceCommand,
   TaskDraft,
@@ -256,7 +260,7 @@ export function createSupabaseHomeSource(
   client: NativeClient,
   userId: string,
   masterKey: Uint8Array,
-): HomeDataSource & { notes: NativeNotesDataSource } {
+): HomeDataSource & { notes: NativeNotesDataSource; lists: NativeListsDataSource } {
   let disposed = false
   let currentDay = new Date().toISOString().slice(0, 10)
 
@@ -265,22 +269,26 @@ export function createSupabaseHomeSource(
   }
 
   const notes = createSupabaseNotesSource(client, userId, masterKey, assertActive)
+  const lists = createSupabaseListsSource(client, userId, masterKey, assertActive)
 
-  async function read(day: string): Promise<HomeSnapshot> {
+  async function readSnapshot(day: string, updateDefaultDay: boolean): Promise<HomeSnapshot> {
     assertActive()
-    currentDay = day
+    if (updateDefaultDay) currentDay = day
     const range = calendarRange(day)
     const occurrenceStart = addCalendarDays(day, -OCCURRENCE_LOOKBACK_DAYS)
-    const [tasksResult, listsResult, preferencesResult, eventsResult] = await Promise.all([
+    const [tasksResult, listsResult, preferencesResult, eventsResult, selectionResult] = await Promise.all([
       client.from('tasks').select('*').eq('user_id', userId).order('position', { ascending: true }).order('created_at', { ascending: false }),
       client.from('lists').select('*').eq('user_id', userId).order('title', { ascending: true }),
       client.from('user_preferences').select('excluded_home_list_ids, excluded_home_category_ids, included_home_category_ids, show_unsorted_on_home').eq('user_id', userId).maybeSingle(),
       client.from('events').select('*').eq('user_id', userId),
+      client.from('daily_task_selections').select('task_id, selected_date, focused').eq('user_id', userId)
+        .gte('selected_date', addCalendarDays(day, -7)).lt('selected_date', addCalendarDays(day, 8)),
     ])
     fail(tasksResult.error)
     fail(listsResult.error)
     fail(preferencesResult.error)
     fail(eventsResult.error)
+    fail(selectionResult.error)
 
     const listRows = listsResult.data as ListRow[]
     const eventRows = eventsResult.data as EventRow[]
@@ -351,10 +359,78 @@ export function createSupabaseHomeSource(
       currentOccurrences: occurrences.filter((occurrence) => occurrence.occurrence_date === day),
       occurrences,
       scheduledBlocks,
+      dailySelections: selectionResult.data as DailySelection[],
       events,
       upcomingEvents: expandedEvents,
       preferences: homePreferences ?? defaultHomeSourcePreferences(),
     }
+  }
+
+  async function read(day: string) {
+    return readSnapshot(day, true)
+  }
+
+  async function readForDay(day: string) {
+    return readSnapshot(day, false)
+  }
+
+  async function createEvent(draft: HomeEventDraft) {
+    assertActive()
+    const title = draft.title.trim()
+    if (!title) throw new Error('Give your event a title.')
+    if (draft.allDay) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) throw new Error('Choose a valid event date.')
+    } else if (draft.startsAt === null || draft.endsAt === null || !Number.isFinite(draft.startsAt) || !Number.isFinite(draft.endsAt) || draft.endsAt <= draft.startsAt) {
+      throw new Error('Choose an end time after the start time.')
+    }
+    const [encryptedTitle, encryptedDescription, encryptedLocation] = await Promise.all([
+      nativeE2EE.encryptString(title, masterKey),
+      draft.description.trim() ? nativeE2EE.encryptString(draft.description.trim(), masterKey) : Promise.resolve(null),
+      draft.location.trim() ? nativeE2EE.encryptString(draft.location.trim(), masterKey) : Promise.resolve(null),
+    ])
+    assertActive()
+    const { error } = await client.from('events').insert({
+      id: Crypto.randomUUID(),
+      user_id: userId,
+      title: encryptedTitle,
+      description: encryptedDescription,
+      location: encryptedLocation,
+      all_day: draft.allDay,
+      starts_at: draft.allDay || draft.startsAt === null ? null : new Date(draft.startsAt).toISOString(),
+      ends_at: draft.allDay || draft.endsAt === null ? null : new Date(draft.endsAt).toISOString(),
+      starts_on: draft.allDay ? draft.date : null,
+      ends_on: draft.allDay ? addCalendarDays(draft.date, 1) : null,
+      time_zone: draft.timeZone,
+      list_id: null,
+      category_id: null,
+      color: null,
+      recurrence_rule: draft.recurrenceRule as unknown as Json | null,
+      show_in_list: true,
+      show_in_upcoming: true,
+    })
+    fail(error)
+    assertActive()
+  }
+
+  async function moveScheduledBlockToAnytime(block: AgendaBlock, day: string) {
+    assertActive()
+    if (!block.id) throw new Error('This scheduled time is no longer available.')
+    if (block.occurrence_id) {
+      const { error } = await client.from('task_time_blocks').update({ status: 'skipped', updated_at: new Date().toISOString() })
+        .eq('id', block.id).eq('user_id', userId).eq('task_id', block.task_id)
+      fail(error)
+      return
+    }
+    const { error: taskError } = await client.from('tasks').update({ due_time: null }).eq('id', block.task_id).eq('user_id', userId)
+    fail(taskError)
+    const { error: blockError } = await client.from('task_time_blocks').delete()
+      .eq('id', block.id).eq('user_id', userId).eq('task_id', block.task_id)
+    fail(blockError)
+    const { error: selectionError } = await client.from('daily_task_selections').upsert(
+      { user_id: userId, task_id: block.task_id, selected_date: day },
+      { onConflict: 'user_id,task_id,selected_date', ignoreDuplicates: true },
+    )
+    fail(selectionError)
   }
 
   async function validateOrganization(listId: string | null, categoryId: string | null) {
@@ -470,29 +546,43 @@ export function createSupabaseHomeSource(
     fail(error)
     if (!data) throw new Error('This task is no longer available.')
     const rule = mappedRecurrence(data.recurrence_rule)
-    if (rule && command.completed) {
+    if (rule) {
       const { data: existingOccurrences, error: occurrencesError } = await client.from('task_occurrences')
-        .select('id, occurrence_date, completed, skipped')
+        .select('id, occurrence_date, completed, skipped, cancelled')
         .eq('task_id', command.id)
         .eq('user_id', userId)
         .order('occurrence_date', { ascending: true })
       fail(occurrencesError)
-      const occurrenceDate = occurrenceDateForCompletion(rule, command.day, existingOccurrences ?? [])
+      const availableOccurrences = existingOccurrences ?? []
+      const requestedOccurrence = command.occurrenceId
+        ? availableOccurrences.find((occurrence) => occurrence.id === command.occurrenceId)
+        : undefined
+      const occurrenceDate = command.completed
+        ? requestedOccurrence?.occurrence_date ?? occurrenceDateForCompletion(rule, command.day, availableOccurrences)
+        : requestedOccurrence?.occurrence_date ?? availableOccurrences
+          .filter((occurrence) => occurrence.occurrence_date <= command.day && occurrence.completed && !occurrence.skipped && !occurrence.cancelled)
+          .at(-1)?.occurrence_date
+
+      if (!occurrenceDate) {
+        if (!command.completed) throw new Error('This recurring occurrence is no longer available.')
+        throw new Error('Open this recurring task on its scheduled day to complete it.')
+      }
 
       let nextOccurrenceDateValue: string | null = null
-      if (occurrenceDate) {
-        const { data: completedOccurrence, error: saveOccurrenceError } = await client.from('task_occurrences')
-          .upsert({
-            user_id: userId,
-            task_id: command.id,
-            occurrence_date: occurrenceDate,
-            completed: true,
-            skipped: false,
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'task_id,occurrence_date' })
-          .select('id')
-          .single()
-        fail(saveOccurrenceError)
+      const { data: savedOccurrence, error: saveOccurrenceError } = await client.from('task_occurrences')
+        .upsert({
+          user_id: userId,
+          task_id: command.id,
+          occurrence_date: occurrenceDate,
+          completed: command.completed,
+          skipped: false,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'task_id,occurrence_date' })
+        .select('id')
+        .single()
+      fail(saveOccurrenceError)
+
+      if (command.completed) {
         const nextDate = nextOccurrenceDate(rule, occurrenceDate)
         if (nextDate) {
           const { error: createNextError } = await client.from('task_occurrences').upsert(
@@ -529,15 +619,15 @@ export function createSupabaseHomeSource(
           }
           nextOccurrenceDateValue = nextOccurrence.occurrence_date
         }
-        void completedOccurrence
       }
 
-      const taskCompleted = !nextOccurrenceDateValue
+      const taskCompleted = command.completed && !nextOccurrenceDateValue
       const { error: taskError } = await client.from('tasks')
         .update({ completed: taskCompleted, ...(taskCompleted ? { focused: false } : {}) })
         .eq('id', command.id)
         .eq('user_id', userId)
       fail(taskError)
+      void savedOccurrence
       return
     }
     const { error: updateError } = await client.from('tasks')
@@ -578,6 +668,9 @@ export function createSupabaseHomeSource(
     mode: 'vault' as const,
     notes,
     read,
+    readForDay,
+    createEvent,
+    moveScheduledBlockToAnytime,
     persistSourcePreference,
     async execute(command: HomeCommand) {
       assertActive()
@@ -599,12 +692,14 @@ export function createSupabaseHomeSource(
       } else {
         await persistSourcePreference(command)
       }
-      return read(command.type === 'complete' ? command.day : currentDay)
+      return read(currentDay)
     },
+    lists,
     dispose() {
       if (disposed) return
       disposed = true
       notes.dispose()
+      lists.dispose()
       nativeE2EE.disposeMasterKey(masterKey)
     },
   }

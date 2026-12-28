@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   BottomSheet,
   Host,
@@ -43,36 +43,26 @@ export function SourcesBottomSheet({
   const colors = useHomeTheme()
   const [stagedSources, setStagedSources] = useState<StagedSources | null>(null)
   const stagedSourcesRef = useRef<StagedSources | null>(null)
-  const latestDataRef = useRef(data)
-  latestDataRef.current = data
   const uncategorized = data ? uncategorizedListIds(data) : new Set<string>()
   const preferences = stagedSources?.preferences ?? data?.preferences
   const changeCount = stagedSources?.commands.length ?? 0
   const hasChanges = changeCount > 0
 
-  useEffect(() => {
-    if (!isPresented) {
-      stagedSourcesRef.current = null
-      setStagedSources(null)
-      return
-    }
-    const latestData = latestDataRef.current
-    if (!latestData) return
-    const initial = { preferences: latestData.preferences, commands: [] }
-    stagedSourcesRef.current = initial
-    setStagedSources(initial)
-  }, [isPresented])
+  function dismissSourceSheet() {
+    stagedSourcesRef.current = null
+    setStagedSources(null)
+    onDismiss()
+  }
 
   function stageSourcePreference(command: HomeSourcePreferenceCommand) {
-    const latestData = latestDataRef.current
-    if (!latestData) return
+    if (!data) return
     const current = stagedSourcesRef.current ?? {
-      preferences: latestData.preferences,
+      preferences: data.preferences,
       commands: [],
     }
     const next = {
       preferences: projectHomeCommand(
-        { ...latestData, preferences: current.preferences },
+        { ...data, preferences: current.preferences },
         command,
       ).preferences,
       commands: [...current.commands, command],
@@ -82,23 +72,21 @@ export function SourcesBottomSheet({
   }
 
   function cancelSourceChanges() {
-    stagedSourcesRef.current = null
-    setStagedSources(null)
-    onDismiss()
+    dismissSourceSheet()
   }
 
   function applyStagedSourceChanges() {
     const commands = stagedSourcesRef.current?.commands ?? []
     if (commands.length === 0) return
     void applySourcePreferences(commands)
-    onDismiss()
+    dismissSourceSheet()
   }
 
   return (
     <Host style={StyleSheet.absoluteFill} pointerEvents="none">
       <BottomSheet
         isPresented={isPresented}
-        onDismiss={onDismiss}
+        onDismiss={dismissSourceSheet}
         snapPoints={['half', 'full']}
         contentPadding={0}
         containerColor={colors.background}

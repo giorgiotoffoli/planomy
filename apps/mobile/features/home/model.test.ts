@@ -134,6 +134,32 @@ test('completing a daily occurrence preserves the series and supports Undo', () 
   )
   assert.equal(original.currentOccurrences[0].completed, false)
 })
+test('completion targets a selected occurrence outside the source default day', () => {
+  const original = previewSnapshot(day)
+  const otherDay = '2026-10-23'
+  const otherOccurrence = {
+    ...original.currentOccurrences[0],
+    id: 'repeat-next-day',
+    occurrence_date: otherDay,
+  }
+  const navigated = {
+    ...original,
+    currentOccurrences: [],
+    occurrences: [original.currentOccurrences[0], otherOccurrence],
+  }
+
+  const updated = projectHomeCommand(navigated, {
+    type: 'complete',
+    id: 'repeat',
+    occurrenceId: otherOccurrence.id,
+    completed: true,
+    day: otherDay,
+  })
+
+  assert.equal(updated.currentOccurrences.length, 0)
+  assert.equal(updated.occurrences.find((item) => item.id === otherOccurrence.id)?.completed, true)
+  assert.equal(updated.occurrences.find((item) => item.id === 'repeat-today')?.completed, false)
+})
 test('restoring an archived recurring series reopens the series instead of editing an occurrence', () => {
   const original = previewSnapshot(day)
   const archived = {

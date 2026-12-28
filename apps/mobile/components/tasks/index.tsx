@@ -28,6 +28,7 @@ export type TaskRowProps = {
   today?: string
   completionDisabled?: boolean
   onPress?: () => void
+  onLongPress?: () => void
   onToggleComplete?: () => void
   onActions?: () => void
 }
@@ -127,6 +128,7 @@ export function TaskRow({
   today,
   completionDisabled,
   onPress,
+  onLongPress,
   onToggleComplete,
   onActions,
 }: TaskRowProps) {
@@ -149,6 +151,8 @@ export function TaskRow({
           accessibilityHint="Opens task details."
           disabled={!onPress}
           onPress={onPress}
+          onLongPress={onLongPress}
+          delayLongPress={330}
           style={({ pressed }) => [styles.body, expanded && styles.expandedBody, pressed && { opacity: 0.65 }]}
         >
           <AppText variant={expanded ? 'title' : 'body'} weight={task.focused ? '600' : '500'}>

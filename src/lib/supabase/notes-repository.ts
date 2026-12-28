@@ -298,7 +298,7 @@ export function createNotesRepository(
       .order('pinned', { ascending: false })
       .order('updated_at', { ascending: false })
       .order('id')
-      .limit(3)
+      .limit(4)
     if (error) throw new Error('Recent notes could not be loaded.')
     return data
   }

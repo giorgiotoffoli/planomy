@@ -2,9 +2,11 @@ import type {
   CalendarEventWithList,
   Category,
   AgendaBlock,
+  DailySelection,
   List,
   TaskOccurrence,
   TaskWithList,
+  RecurrenceRule,
 } from '@planomy/types'
 import {
   defaultHomeSourcePreferences,
@@ -27,6 +29,8 @@ export type HomeSnapshot = {
   occurrences: TaskOccurrence[]
   /** Persisted calendar sessions; due dates remain a separate task field. */
   scheduledBlocks: AgendaBlock[]
+  /** Daily planning selections in the date-navigation horizon. */
+  dailySelections: DailySelection[]
   /** Decrypted event series for list views; retained only while the vault is unlocked. */
   events: CalendarEventWithList[]
   upcomingEvents: CalendarEventWithList[]
@@ -41,8 +45,19 @@ export type TaskDraft = {
   dueTime: string | null
   focused?: boolean
 }
+export type HomeEventDraft = {
+  title: string
+  description: string
+  location: string
+  date: string
+  startsAt: number | null
+  endsAt: number | null
+  allDay: boolean
+  timeZone: string
+  recurrenceRule: RecurrenceRule | null
+}
 export type HomeCommand =
-  | { type: 'complete'; id: string; completed: boolean; day: string }
+  | { type: 'complete'; id: string; completed: boolean; day: string; occurrenceId?: string }
   | { type: 'focus'; id: string; focused: boolean }
   | { type: 'stash'; id: string; stashed: boolean }
   | { type: 'save'; id: string; draft: TaskDraft; creating: boolean }
@@ -63,7 +78,11 @@ export type HomeSourcePreferenceCommand = Extract<
 export interface HomeDataSource {
   mode: 'vault' | 'preview'
   read(day: string): Promise<HomeSnapshot>
+  /** Read a navigated date without changing the session's default Home date. */
+  readForDay(day: string): Promise<HomeSnapshot>
   execute(command: HomeCommand): Promise<HomeSnapshot>
+  createEvent(draft: HomeEventDraft): Promise<void>
+  moveScheduledBlockToAnytime(block: AgendaBlock, day: string): Promise<void>
   /** Persist a source choice without reloading the full Home snapshot. */
   persistSourcePreference(command: HomeSourcePreferenceCommand): Promise<void>
   dispose(): void
@@ -197,32 +216,36 @@ export function projectHomeCommand(
       throw new Error('You can focus up to three tasks. Remove one first.')
   }
   let occurrences = data.currentOccurrences
+  let allOccurrences = data.occurrences
   let patch: Partial<TaskWithList>
   if (command.type === 'complete') {
-    if (task.recurrence_rule && !task.completed) {
-      // Preview only completes today's materialized occurrence; it cannot fabricate future sessions.
-      const current = occurrences.find(
-        (item) =>
-          item.task_id === task.id &&
-          item.occurrence_date === command.day &&
-          !item.skipped &&
-          !item.cancelled,
+    if (task.recurrence_rule) {
+      // Preview only updates an available occurrence; it cannot fabricate future sessions.
+      const current = [...occurrences, ...allOccurrences].find(
+        (item) => item.task_id === task.id &&
+          (command.occurrenceId ? item.id === command.occurrenceId : item.occurrence_date === command.day) &&
+          !item.skipped && !item.cancelled,
       )
       if (!current)
         throw new Error(
-          'Open this recurring task on its scheduled day to complete it.',
+          'Open this recurring task on its scheduled day to update it.',
         )
       occurrences = occurrences.map((item) =>
         item.id === current.id
           ? { ...item, completed: command.completed }
           : item,
       )
+      allOccurrences = allOccurrences.map((item) =>
+        item.id === current.id
+          ? { ...item, completed: command.completed }
+          : item,
+      )
       const endsSeries =
         command.completed &&
-        !nextOccurrenceDate(task.recurrence_rule, command.day)
+        !nextOccurrenceDate(task.recurrence_rule, current.occurrence_date)
       patch = {
         completed: endsSeries,
-        ...(endsSeries ? { focused: false } : {}),
+        ...(endsSeries ? { focused: false } : command.completed ? {} : { completed: false }),
       }
     } else
       patch = {
@@ -238,6 +261,7 @@ export function projectHomeCommand(
   return {
     ...data,
     currentOccurrences: occurrences,
+    occurrences: allOccurrences,
     tasks: data.tasks.map((item) =>
       item.id === task.id ? { ...item, ...patch } : item,
     ),
@@ -372,16 +396,26 @@ export function previewSnapshot(day: string): HomeSnapshot {
       },
     ],
     scheduledBlocks: [],
+    dailySelections: [],
     events,
     upcomingEvents: events,
   }
 }
 export function createPreviewSource(day: string): HomeDataSource {
   let data = previewSnapshot(day)
+  function projectDay(target: string): HomeSnapshot {
+    return {
+      ...data,
+      currentOccurrences: data.occurrences.filter((item) => item.occurrence_date === target),
+    }
+  }
   return {
     mode: 'preview',
-    async read() {
-      return data
+    async read(target) {
+      return projectDay(target)
+    },
+    async readForDay(target) {
+      return projectDay(target)
     },
     async execute(command) {
       data = projectHomeCommand(data, command)
@@ -389,6 +423,36 @@ export function createPreviewSource(day: string): HomeDataSource {
     },
     async persistSourcePreference(command) {
       data = projectHomeCommand(data, command)
+    },
+    async createEvent(draft) {
+      const event: CalendarEventWithList = {
+        id: `preview-event-${Date.now()}`,
+        user_id: 'preview',
+        list_id: null,
+        title: draft.title.trim(),
+        description: draft.description.trim() || null,
+        location: draft.location.trim() || null,
+        all_day: draft.allDay,
+        starts_at: draft.allDay || draft.startsAt === null ? null : new Date(draft.startsAt).toISOString(),
+        ends_at: draft.allDay || draft.endsAt === null ? null : new Date(draft.endsAt).toISOString(),
+        starts_on: draft.allDay ? draft.date : null,
+        ends_on: draft.allDay ? addCalendarDays(draft.date, 1) : null,
+        time_zone: draft.timeZone,
+        recurrence_rule: draft.recurrenceRule,
+        show_in_upcoming: true,
+        show_in_list: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        list: null,
+        category: null,
+      }
+      data = { ...data, events: [...data.events, event], upcomingEvents: [...data.upcomingEvents, event] }
+    },
+    async moveScheduledBlockToAnytime(block, targetDay) {
+      if (!block.occurrence_id && !data.dailySelections.some((item) => item.task_id === block.task_id && item.selected_date === targetDay)) {
+        data = { ...data, dailySelections: [...data.dailySelections, { task_id: block.task_id, selected_date: targetDay, focused: false }] }
+      }
+      data = { ...data, scheduledBlocks: data.scheduledBlocks.filter((item) => item.id !== block.id) }
     },
     dispose() {
       data = {
@@ -398,6 +462,7 @@ export function createPreviewSource(day: string): HomeDataSource {
         currentOccurrences: [],
         occurrences: [],
         scheduledBlocks: [],
+        dailySelections: [],
         events: [],
         upcomingEvents: [],
         preferences: defaultHomeSourcePreferences(),

@@ -23,7 +23,7 @@ export default function TabsLayout() {
       tintColor={colors.text}
       iconColor={{ default: '#929297', selected: colors.text }}
       labelStyle={{ default: { color: '#929297' }, selected: { color: colors.text } }}
-      minimizeBehavior="onScrollDown"
+      minimizeBehavior="never"
       unstable_nativeProps={useProminentAction
         ? { ios: { prominentScreenKey: 'compose' } }
         : undefined}
