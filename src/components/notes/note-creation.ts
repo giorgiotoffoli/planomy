@@ -2,7 +2,7 @@
 
 import { encryptString } from '@/lib/crypto/e2ee'
 import { createNote } from './actions'
-import { EMPTY_NOTE_DOCUMENT, type PlainNote } from './notes-utils'
+import { EMPTY_NOTE_DOCUMENT, encodeNoteValue, type PlainNote } from './notes-utils'
 
 export async function createBlankNote(
   masterKey: Uint8Array,
@@ -11,8 +11,8 @@ export async function createBlankNote(
 ): Promise<PlainNote> {
   const content = EMPTY_NOTE_DOCUMENT
   const [titleCiphertext, contentCiphertext] = await Promise.all([
-    encryptString(title, masterKey),
-    encryptString(JSON.stringify(content), masterKey),
+    encryptString(encodeNoteValue(title), masterKey),
+    encryptString(encodeNoteValue(JSON.stringify(content)), masterKey),
   ])
   const note = await createNote({ titleCiphertext, contentCiphertext, folderId })
   return { ...note, title, content }

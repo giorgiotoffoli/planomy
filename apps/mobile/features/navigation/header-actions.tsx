@@ -5,13 +5,13 @@ import { AppIcon } from '@/components/ui/primitives'
 import { useHomeTheme } from '@/features/home/theme'
 
 export function NativeTabToolbar({
-  includeArchive = false,
-  archiveDisabled = false,
+  onSearch,
+  onMore,
   onChooseHomeSources,
   homeSourcesDisabled = false,
 }: {
-  includeArchive?: boolean
-  archiveDisabled?: boolean
+  onSearch?: () => void
+  onMore?: () => void
   onChooseHomeSources?: () => void
   homeSourcesDisabled?: boolean
 }) {
@@ -20,38 +20,48 @@ export function NativeTabToolbar({
   return (
     <>
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
+        {onSearch ? <Stack.Toolbar.Button
           icon="magnifyingglass"
           accessibilityLabel="Search"
-        />
+          onPress={onSearch}
+        /> : null}
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         {onChooseHomeSources ? (
           <Stack.Toolbar.Button
             icon="line.3.horizontal.decrease"
-            accessibilityLabel="Choose Home sources"
+            accessibilityLabel="Choose Today sources"
             disabled={homeSourcesDisabled}
             onPress={onChooseHomeSources}
           />
         ) : null}
-        <Stack.Toolbar.Menu accessibilityLabel="More">
+        {onMore ? <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={onMore} /> : <Stack.Toolbar.Menu accessibilityLabel="More">
           <Stack.Toolbar.Icon sf="ellipsis" />
-          {includeArchive ? (
-            <Stack.Toolbar.MenuAction
-              icon="archivebox"
-              disabled={archiveDisabled}
-              onPress={() => router.push('/archive')}
-            >
-              Archive
-            </Stack.Toolbar.MenuAction>
-          ) : null}
+          <Stack.Toolbar.MenuAction
+            icon="tray"
+            onPress={() => router.push({ pathname: '/lists/[id]', params: { id: 'inbox' } })}
+          >
+            Inbox
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction
+            icon="alarm"
+            onPress={() => router.push('/deadlines')}
+          >
+            Deadlines
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction
+            icon="archivebox"
+            onPress={() => router.push('/archive')}
+          >
+            Archive
+          </Stack.Toolbar.MenuAction>
           <Stack.Toolbar.MenuAction
             icon="gearshape"
             onPress={() => router.push('/settings')}
           >
             Settings
           </Stack.Toolbar.MenuAction>
-        </Stack.Toolbar.Menu>
+        </Stack.Toolbar.Menu>}
       </Stack.Toolbar>
     </>
   )
@@ -80,44 +90,33 @@ function AndroidHeaderButton({
   )
 }
 
-export function AndroidSearchHeaderButton() {
+export function AndroidSearchHeaderButton({ onPress }: { onPress?: () => void }) {
+  if (!onPress) return null
   return (
     <AndroidHeaderButton
       name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
       label="Search"
+      onPress={onPress}
     />
   )
 }
 
-export function AndroidMoreHeaderButton({
-  includeArchive = false,
-  archiveDisabled = false,
-}: {
-  includeArchive?: boolean
-  archiveDisabled?: boolean
-}) {
+export function AndroidMoreHeaderButton({ onPress }: { onPress?: () => void }) {
   function openMoreOptions() {
-    const actions = []
-
-    if (includeArchive) {
-      actions.push({
-        text: 'Archive',
-        onPress: () => router.push('/archive'),
-        disabled: archiveDisabled,
-      })
-    }
-
-    actions.push({ text: 'Settings', onPress: () => router.push('/settings') })
-    actions.push({ text: 'Cancel', style: 'cancel' as const })
-
-    Alert.alert('More', undefined, actions)
+    Alert.alert('More', undefined, [
+      { text: 'Inbox', onPress: () => router.push({ pathname: '/lists/[id]', params: { id: 'inbox' } }) },
+      { text: 'Deadlines', onPress: () => router.push('/deadlines') },
+      { text: 'Archive', onPress: () => router.push('/archive') },
+      { text: 'Settings', onPress: () => router.push('/settings') },
+      { text: 'Cancel', style: 'cancel' },
+    ])
   }
 
   return (
     <AndroidHeaderButton
       name={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
       label="More"
-      onPress={openMoreOptions}
+      onPress={onPress ?? openMoreOptions}
     />
   )
 }

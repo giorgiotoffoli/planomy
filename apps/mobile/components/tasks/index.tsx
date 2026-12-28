@@ -12,6 +12,7 @@ const TASK_ROW_DIVIDER_INSET = 44
 
 export type TaskRowProps = {
   task: TaskWithList
+  accessibilityDetail?: string
   category?: Pick<Category, 'id' | 'title' | 'color'> | null
   variant?: TaskRowVariant
   metadataAppearance?: 'default' | 'plain'
@@ -28,6 +29,7 @@ export type TaskRowProps = {
   today?: string
   completionDisabled?: boolean
   onPress?: () => void
+  onLongPress?: () => void
   onToggleComplete?: () => void
   onActions?: () => void
 }
@@ -111,6 +113,7 @@ export function TaskMetadata({
 
 export function TaskRow({
   task,
+  accessibilityDetail,
   category,
   variant = 'compact',
   metadataAppearance = 'default',
@@ -127,12 +130,14 @@ export function TaskRow({
   today,
   completionDisabled,
   onPress,
+  onLongPress,
   onToggleComplete,
   onActions,
 }: TaskRowProps) {
   const expanded = variant === 'expanded'
   const label = [
     task.title,
+    accessibilityDetail,
     task.list?.title,
     category?.title,
     deadlineLabel,
@@ -149,6 +154,8 @@ export function TaskRow({
           accessibilityHint="Opens task details."
           disabled={!onPress}
           onPress={onPress}
+          onLongPress={onLongPress}
+          delayLongPress={330}
           style={({ pressed }) => [styles.body, expanded && styles.expandedBody, pressed && { opacity: 0.65 }]}
         >
           <AppText variant={expanded ? 'title' : 'body'} weight={task.focused ? '600' : '500'}>
@@ -245,8 +252,8 @@ export function FocusMark() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-start' },
-  body: { flex: 1, minHeight: 52, justifyContent: 'center', gap: spacing.xs, paddingVertical: spacing.sm },
+  row: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'flex-start' },
+  body: { flex: 1, minWidth: 0, minHeight: 52, justifyContent: 'center', gap: spacing.xs, paddingVertical: spacing.sm },
   expandedBody: { minHeight: 74, paddingVertical: spacing.lg },
   metadataBlock: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
   metadataLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, maxWidth: '100%' },

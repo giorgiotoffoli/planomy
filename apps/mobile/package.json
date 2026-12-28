@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "doctor": "expo-doctor",
-    "test": "node --test --experimental-strip-types features/home/*.test.ts lib/auth/*.test.ts lib/vault/*.test.ts"
+    "test": "node --test --experimental-strip-types features/home/*.test.ts features/notes/*.test.ts lib/auth/*.test.ts lib/vault/*.test.ts"
   },
   "dependencies": {
     "@expo/ui": "~58.0.26",

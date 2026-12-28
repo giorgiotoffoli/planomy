@@ -12,7 +12,7 @@ export const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = {
 }
 
 export function normalizeCalendarPreferences(
-  input: Partial<CalendarPreferences> | null | undefined,
+  input: { firstDay?: number | null; timeFormat?: string | null } | null | undefined,
 ): CalendarPreferences {
   const firstDay = input?.firstDay
   const timeFormat = input?.timeFormat

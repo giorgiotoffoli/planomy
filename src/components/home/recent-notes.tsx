@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { useE2EE } from '@/components/e2ee/e2ee-provider'
 import { getRecentNotes, setNotePinned } from '@/components/notes/actions'
 import { NotePaper } from '@/components/notes/note-paper'
-import { parseNoteDocument, type PlainNote } from '@/components/notes/notes-utils'
+import { decodeNoteValue, parseNoteDocument, type PlainNote } from '@/components/notes/notes-utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { decryptString } from '@/lib/crypto/e2ee'
@@ -23,8 +23,8 @@ export function RecentNotes() {
     const rows = await getRecentNotes()
     return Promise.all(rows.map(async note => {
       const [title, body] = await Promise.all([
-        decryptString(note.title, masterKey),
-        decryptString(note.content, masterKey),
+        decryptString(note.title, masterKey).then(decodeNoteValue),
+        decryptString(note.content, masterKey).then(decodeNoteValue),
       ])
       return { ...note, title, content: parseNoteDocument(body) }
     }))

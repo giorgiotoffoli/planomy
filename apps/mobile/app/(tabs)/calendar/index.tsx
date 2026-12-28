@@ -266,7 +266,7 @@ export default function CalendarScreen() {
         ) : status === 'error' ? (
           <EmptyState
             title="Couldn’t load Calendar"
-            description="Check your connection and try again. Your encrypted data stays in the vault."
+            description="Check your connection and try again."
             icon={{ ios: 'exclamationmark.arrow.trianglehead.2.clockwise.rotate.90', android: 'sync_problem', web: 'sync_problem' }}
             action={<AppButton title="Try again" onPress={() => void refresh()} />}
           />

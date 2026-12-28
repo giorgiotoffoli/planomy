@@ -1,5 +1,6 @@
 import { useRef, useState, type ComponentProps } from 'react'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
+import { Host, Switch as ExpoSwitch } from '@expo/ui'
 import {
   Alert,
   KeyboardAvoidingView,
@@ -7,12 +8,11 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native'
-import DateTimePicker from '@react-native-community/datetimepicker'
+import { DateTimePicker } from '@expo/ui/community/datetime-picker'
 import { localDateKey } from '@planomy/lib/today'
 import { getDeadlineLabel, getDueTimeLabel, MAX_FOCUS_TASKS } from '@planomy/lib/home'
 import { recurrenceLabel } from '@planomy/lib/recurrence'
@@ -24,8 +24,27 @@ import { TaskFocusToggle } from './task-focus-toggle'
 import { TaskListMenu } from './task-list-menu'
 import type { TaskDraft } from './model'
 
+function NativeToggle({ label, value, disabled, onValueChange }: {
+  label: string
+  value: boolean
+  disabled: boolean
+  onValueChange: (value: boolean) => void
+}) {
+  return (
+    <Host accessibilityRole="switch" accessibilityLabel={label} style={styles.toggleHost}>
+      <ExpoSwitch value={value} disabled={disabled} onValueChange={onValueChange} />
+    </Host>
+  )
+}
+
 export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
-  const { id } = useLocalSearchParams<{ id?: string }>()
+  const { id, listId: requestedListId, categoryId: requestedCategoryId, dueDate: requestedDueDate, dueTime: requestedDueTime } = useLocalSearchParams<{
+    id?: string
+    listId?: string
+    categoryId?: string
+    dueDate?: string
+    dueTime?: string
+  }>()
   // Route keys give each presentation a fresh draft; the draft survives authoritative refreshes.
   const { data, busy, day, run } = useHome()
   const colors = useHomeTheme()
@@ -33,10 +52,10 @@ export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
   const [draft, setDraft] = useState<TaskDraft>(() => ({
     title: task?.title ?? '',
     notes: task?.notes ?? '',
-    listId: task?.list_id ?? null,
-    categoryId: task?.category_id ?? null,
-    dueDate: task?.due_date ?? null,
-    dueTime: task?.due_time?.slice(0, 5) ?? null,
+    listId: task?.list_id ?? requestedListId ?? null,
+    categoryId: task?.category_id ?? requestedCategoryId ?? null,
+    dueDate: task?.due_date ?? requestedDueDate ?? null,
+    dueTime: task?.due_time?.slice(0, 5) ?? requestedDueTime ?? null,
     focused: task?.focused ?? false,
   }))
   const [picker, setPicker] = useState<'date' | 'time' | null>(null)
@@ -213,8 +232,8 @@ export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
               <Text style={[styles.label, { color: colors.text }]}>
                 Due date
               </Text>
-              <Switch
-                accessibilityLabel="Set a due date"
+              <NativeToggle
+                label="Set a due date"
                 disabled={busy}
                 value={Boolean(draft.dueDate)}
                 onValueChange={(enabled) => {
@@ -238,8 +257,8 @@ export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
                   <Text style={[styles.label, { color: colors.text }]}>
                     Time
                   </Text>
-                  <Switch
-                    accessibilityLabel="Set a due time"
+                  <NativeToggle
+                    label="Set a due time"
                     disabled={busy}
                     value={Boolean(draft.dueTime)}
                     onValueChange={(enabled) => {
@@ -261,17 +280,16 @@ export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
               </>
             ) : null}
             {picker && draft.dueDate ? (
-              <DateTimePicker
-                accessibilityLabel={picker === 'date' ? 'Due date' : 'Due time'}
-                mode={picker}
-                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                style={{ alignSelf: 'center' }}
-                value={
-                  new Date(`${draft.dueDate}T${draft.dueTime ?? '12:00'}:00`)
-                }
-                onChange={(_, date) => {
-                  if (Platform.OS !== 'ios') setPicker(null)
-                  if (date)
+              <View accessible accessibilityLabel={picker === 'date' ? 'Due date picker' : 'Due time picker'}>
+                <DateTimePicker
+                  mode={picker}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  style={{ alignSelf: 'center' }}
+                  value={
+                    new Date(`${draft.dueDate}T${draft.dueTime ?? '12:00'}:00`)
+                  }
+                  onValueChange={(_, date) => {
+                    if (Platform.OS !== 'ios') setPicker(null)
                     setDraft((current) =>
                       picker === 'date'
                         ? { ...current, dueDate: localDateKey(date) }
@@ -280,8 +298,9 @@ export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
                             dueTime: `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`,
                           },
                     )
-                }}
-              />
+                  }}
+                />
+              </View>
             ) : null}
           </GlassSurface>
           {!id ? (
@@ -316,8 +335,8 @@ export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
                   <Text style={[styles.label, { color: colors.text }]}>
                     Focus
                   </Text>
-                  <Switch
-                    accessibilityLabel="Pin this task to Focus"
+                  <NativeToggle
+                    label="Pin this task to Focus"
                     disabled={busy}
                     value={task.focused}
                     onValueChange={(focused) =>
@@ -331,7 +350,7 @@ export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
               ) : null}
               {field(
                 task.stashed ? 'Unstash task' : 'Stash task',
-                task.stashed ? 'Return to Home' : 'Keep in its list',
+                task.stashed ? 'Return to Today' : 'Keep in its list',
                 () =>
                   void run(
                     { type: 'stash', id: task.id, stashed: !task.stashed },
@@ -436,6 +455,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
+  toggleHost: { minWidth: 58, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   focusHint: { fontSize: 13, lineHeight: 19 },
   headerIconPressable: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   headerIconSurface: {

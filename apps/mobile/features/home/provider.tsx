@@ -10,11 +10,13 @@ import {
 import { AccessibilityInfo, AppState, LayoutAnimation } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { localDateKey } from '@planomy/lib/today'
+import type { AgendaBlock } from '@planomy/types'
 import {
   createPreviewSource,
   projectHomeCommand,
   type HomeCommand,
   type HomeDataSource,
+  type HomeEventDraft,
   type HomeSourcePreferenceCommand,
   type HomeSnapshot,
 } from './model'
@@ -31,11 +33,15 @@ type HomeContextValue = {
   notice: Notice | null
   refreshing: boolean
   refresh: () => Promise<void>
+  loadDay: (date: string) => Promise<HomeSnapshot>
+  createEvent: (draft: HomeEventDraft) => Promise<boolean>
+  moveScheduledBlockToAnytime: (block: AgendaBlock, date: string) => Promise<boolean>
   animateLayout: () => void
   run: (
     command: HomeCommand,
     text: string,
     undo?: HomeCommand,
+    options?: { optimistic?: boolean },
   ) => Promise<boolean>
   applySourcePreferences: (
     commands: HomeSourcePreferenceCommand[],
@@ -232,6 +238,52 @@ function HomeSession({
     }
   }, [source, replace])
 
+  const loadDay = useCallback(async (date: string) => {
+    if (!source) throw new Error('Today is not connected.')
+    return source.readForDay(date)
+  }, [source])
+
+  async function createEvent(draft: HomeEventDraft) {
+    if (!source || lock.current) return false
+    try {
+      lock.current = true
+      setBusy(true)
+      await source.createEvent(draft)
+      const next = await source.read(day)
+      replace(next)
+      setNotice({ text: 'Event added' })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+      return true
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : 'Event could not be added.' })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {})
+      return false
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+
+  async function moveScheduledBlockToAnytime(block: AgendaBlock, date: string) {
+    if (!source || lock.current) return false
+    try {
+      lock.current = true
+      setBusy(true)
+      await source.moveScheduledBlockToAnytime(block, date)
+      replace(await source.read(day))
+      setNotice({ text: 'Moved to Anytime' })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+      return true
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : 'The scheduled time could not be removed.' })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {})
+      return false
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+
   useEffect(() => {
     if (!source || lock.current) return
     const requestEpoch = ++epoch.current
@@ -319,7 +371,7 @@ function HomeSession({
     return true
   }
 
-  async function run(command: HomeCommand, text: string, undo?: HomeCommand) {
+  async function run(command: HomeCommand, text: string, undo?: HomeCommand, options?: { optimistic?: boolean }) {
     if (!source || !dataRef.current) return false
 
     if (isSourcePreferenceCommand(command)) {
@@ -330,11 +382,13 @@ function HomeSession({
     const previous = dataRef.current
     const requestEpoch = epoch.current
     try {
-      const optimistic = projectHomeCommand(previous, command)
       lock.current = true
       setBusy(true)
-      animate()
-      replace(optimistic)
+      if (options?.optimistic !== false) {
+        const optimistic = projectHomeCommand(previous, command)
+        animate()
+        replace(optimistic)
+      }
       const next = await source.execute(command)
       if (epoch.current !== requestEpoch) return false
       replace(next)
@@ -376,6 +430,9 @@ function HomeSession({
         notice,
         mode: source?.mode ?? null,
         refresh,
+        loadDay,
+        createEvent,
+        moveScheduledBlockToAnytime,
         animateLayout: animate,
         run,
         applySourcePreferences: (commands) =>

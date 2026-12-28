@@ -65,6 +65,7 @@ export function ListRow({
   trailing,
   icon,
   onPress,
+  onLongPress,
 }: {
   list: Pick<ListSummary, 'title' | 'emoji' | 'color'>
   subtitle?: string
@@ -72,26 +73,31 @@ export function ListRow({
   trailing?: ReactNode
   icon?: ComponentProps<typeof AppIcon>['name']
   onPress?: () => void
+  onLongPress?: () => void
 }) {
   const colors = useHomeTheme()
   return (
-    <Pressable
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={onPress ? `${list.title}${subtitle ? `, ${subtitle}` : ''}${taskCount !== undefined ? `, ${taskCount} open ${taskCount === 1 ? 'task' : 'tasks'}` : ''}` : undefined}
-      disabled={!onPress}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, { borderBottomColor: colors.separator }, pressed && { opacity: 0.7 }]}
-    >
-      <GlassSurface style={styles.listIcon}>
-        {icon ? <AppIcon name={icon} color={listIdentityColors[list.color]} /> : list.emoji ? <AppText variant="title">{list.emoji}</AppText> : <AppIcon name={{ ios: 'list.bullet', android: 'list', web: 'list' }} color={listIdentityColors[list.color]} />}
-      </GlassSurface>
-      <View style={styles.copy}>
-        <AppText weight="600">{list.title}</AppText>
-        {subtitle ? <AppText variant="caption" tone="secondary">{subtitle}</AppText> : null}
-      </View>
+    <View style={[styles.row, { borderBottomColor: colors.separator }]}>
+      <Pressable
+        accessibilityRole={onPress ? 'button' : undefined}
+        accessibilityLabel={onPress ? `${list.title}${subtitle ? `, ${subtitle}` : ''}${taskCount !== undefined ? `, ${taskCount} open ${taskCount === 1 ? 'task' : 'tasks'}` : ''}` : undefined}
+        disabled={!onPress}
+        onPress={onPress}
+        onLongPress={onLongPress}
+        delayLongPress={330}
+        style={({ pressed }) => [styles.rowMain, pressed && { opacity: 0.7 }]}
+      >
+        <GlassSurface style={styles.listIcon}>
+          {icon ? <AppIcon name={icon} color={listIdentityColors[list.color]} /> : list.emoji ? <AppText variant="title">{list.emoji}</AppText> : <AppIcon name={{ ios: 'list.bullet', android: 'list', web: 'list' }} color={listIdentityColors[list.color]} />}
+        </GlassSurface>
+        <View style={styles.copy}>
+          <AppText weight="600">{list.title}</AppText>
+          {subtitle ? <AppText variant="caption" tone="secondary">{subtitle}</AppText> : null}
+        </View>
+        {taskCount !== undefined ? <AppCount value={taskCount} /> : null}
+      </Pressable>
       {trailing}
-      {taskCount !== undefined ? <AppCount value={taskCount} /> : null}
-    </Pressable>
+    </View>
   )
 }
 
@@ -149,7 +155,8 @@ const styles = StyleSheet.create({
   compactSmallDot: { width: 5, height: 5 },
   compactIndicator: { gap: spacing.xxs },
   categoryBadge: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
-  row: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: spacing.sm },
+  row: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: spacing.sm },
+  rowMain: { flex: 1, minWidth: 0, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   listIcon: { width: 44, height: 44, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', padding: 0, gap: 0 },
   copy: { flex: 1, gap: spacing.xxs },
   pickerRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.md },
