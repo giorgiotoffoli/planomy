@@ -10,11 +10,11 @@ import {
 import {
   AlarmClock,
   Archive,
-  CalendarDays,
-  Home,
+  Calendar,
+  Feather,
   Inbox,
-  NotebookPen,
   SearchIcon,
+  Sun,
 } from 'lucide-react'
 import { CommandDialog } from '@/components/ui/command'
 import { useState } from 'react'
@@ -28,19 +28,19 @@ type Tab = {
 
 const tabs: Tab[] = [
   {
-    title: 'Home',
+    title: 'Today',
     link: '/home',
-    icon: <Home />,
+    icon: <Sun />,
   },
   {
     title: 'Calendar',
     link: '/calendar',
-    icon: <CalendarDays />,
+    icon: <Calendar />,
   },
   {
     title: 'Notes',
     link: '/notes',
-    icon: <NotebookPen />,
+    icon: <Feather />,
   },
   {
     title: 'Inbox',

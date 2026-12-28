@@ -113,8 +113,8 @@ function FolderTile({ folder, count, manual, receiving, onOpen, onAction, onColo
   )
 }
 
-function NoteTile({ note, folder, list, manual, reduce, onOpen, onPin, actions }: {
-  note: PlainNote; folder?: string; list: boolean; manual: boolean; reduce: boolean
+function NoteTile({ note, folder, manual, reduce, onOpen, onPin, actions }: {
+  note: PlainNote; folder?: string; manual: boolean; reduce: boolean
   onOpen: () => void; onPin: () => void; actions: ReactNode
 }) {
   const id = 'note:' + note.id
@@ -125,18 +125,8 @@ function NoteTile({ note, folder, list, manual, reduce, onOpen, onPin, actions }
     setDragNode(node)
   }, [setDropNode, setDragNode])
   const paper = useRef<HTMLDivElement>(null)
-  const [span, setSpan] = useState(48)
-  useEffect(() => {
-    if (list || !paper.current) return
-    const observer = new ResizeObserver(([entry]) => {
-      const height = entry.borderBoxSize[0]?.blockSize ?? entry.target.getBoundingClientRect().height
-      setSpan(Math.ceil((height + 16) / 4))
-    })
-    observer.observe(paper.current)
-    return () => observer.disconnect()
-  }, [list])
   return (
-    <motion.article layoutId={'note-paper-' + note.id} layout={reduce ? false : 'position'} transition={{ duration: .23 }} ref={setNode} className="notes-paper-cell" style={list ? undefined : { gridRowEnd: 'span ' + span }}
+    <motion.article layoutId={'note-paper-' + note.id} layout={reduce ? false : 'position'} transition={{ duration: .23 }} ref={setNode} className="notes-paper-cell"
       data-dragging={isDragging} data-draggable={!note.deleted_at} data-insert={isOver && active?.id !== id}>
       <NotePaper note={note} folder={folder} paperRef={paper} actions={
         <div className="notes-object-actions">
@@ -294,7 +284,7 @@ export function NotesBoard(props: BoardProps) {
   function renderNotes(group: PlainNote[]) {
     return <div className="notes-paper-grid" data-layout={layout}>{group.map((note) => (
       <NoteTile key={note.id} note={note} folder={!currentFolder ? folderMap.get(note.folder_id ?? '')?.name : undefined}
-        list={layout === 'list'} manual={sort === 'manual'} reduce={reduce}
+        manual={sort === 'manual'} reduce={reduce}
         onOpen={() => props.onOpen(note.id)} onPin={() => props.onPin(note)} actions={props.actions(note)} />
     ))}</div>
   }

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Home, KeyRound, ShieldCheck, Star, Sun } from 'lucide-react'
+import { KeyRound, ShieldCheck, Star, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import VaultPasswordForm from '@/components/e2ee/vault-password-form'
@@ -29,7 +29,7 @@ type OnboardingFlowProps = {
 
 function errorMessage(result: Extract<OnboardingTaskResult, { ok: false }>) {
   if (result.stage === 'focus') {
-    return `Your task is on Home, but it could not be pinned as Focus. ${result.message}`
+    return `Your task appears in Today, but it could not be pinned as Focus. ${result.message}`
   }
 
   return result.message
@@ -206,7 +206,7 @@ export default function OnboardingFlow({
       <div>
         {googleSignup && (
           <div className="mb-5 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <Home className="size-4" /> Step 2 of 4
+            <Sun className="size-4" /> Step 2 of 4
           </div>
         )}
         <p className="text-sm font-medium text-primary">Welcome to Planomy</p>
@@ -215,13 +215,13 @@ export default function OnboardingFlow({
         </h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
           Planomy separates collecting work from committing to it, so a busy
-          Home keeps attention visible without asking you to manually build a day.
+          Today keeps your priorities visible without asking you to manually build a day.
         </p>
 
         <div className="mt-7 grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl border border-border bg-surface p-4">
-            <Home className="size-5 text-primary" />
-            <h2 className="mt-3 font-semibold text-foreground">Home</h2>
+            <Sun className="size-5 text-primary" />
+            <h2 className="mt-3 font-semibold text-foreground">Today</h2>
             <p className="mt-1 text-sm leading-5 text-muted-foreground">
               See active work from every list in one calm workspace.
             </p>
@@ -341,7 +341,7 @@ export default function OnboardingFlow({
           Your day is ready.
         </h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Your first task is safely captured on Home
+          Your first task is safely captured in Today
           {focused ? ' as a Focus task.' : '.'}
         </p>
         {completionError && (
@@ -350,7 +350,7 @@ export default function OnboardingFlow({
           </p>
         )}
         <Button className="mt-7 w-full" onClick={finish} disabled={isBusy}>
-          {isBusy ? 'Finishing…' : 'Open Home'}
+          {isBusy ? 'Finishing…' : 'Open Today'}
         </Button>
       </div>
     )
@@ -365,14 +365,14 @@ export default function OnboardingFlow({
         Choose your first task.
       </h1>
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
-        It will appear on Home whether you organize it into a list now or later.
+        It will appear on Today whether you organize it into a list now or later.
       </p>
 
       <form onSubmit={saveFirstTask} className="mt-6">
         {taskExists ? (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-200">
             Your first task was already saved. Continue to finish setting up
-            its Home state without creating a duplicate.
+            its Today view without creating a duplicate.
           </div>
         ) : (
           <>
@@ -409,7 +409,7 @@ export default function OnboardingFlow({
               Make this my Focus
             </span>
             <span className="mt-1 block text-sm text-muted-foreground">
-              Focus highlights up to three priorities on Home.
+              Focus highlights up to three priorities in Today.
             </span>
           </span>
         </button>
@@ -438,7 +438,7 @@ export default function OnboardingFlow({
             {isBusy
               ? 'Saving…'
               : taskExists
-                ? 'Retry Home setup'
+                ? 'Retry Today setup'
                 : 'Create first task'}
           </Button>
         </div>

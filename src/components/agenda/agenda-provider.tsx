@@ -880,7 +880,7 @@ export default function AgendaProvider({ children }: { children: ReactNode }) {
       const source = event.active.data.current as AgendaDrag
       setDrag(source)
     }} onDragOver={event => setPreview(proposal(event))} onDragEnd={finishDrag} onDragCancel={() => { setDrag(null); setPreview(null) }}>
-      <div className="flex h-[calc(100dvh-var(--workspace-dock-clearance,0px))] min-w-0 overflow-hidden">
+      <div className="flex h-dvh min-w-0 overflow-hidden">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background selection:bg-primary selection:text-primary-foreground">{children}</main>
         {plannerAvailable ? <AgendaPanel /> : null}
       </div>

@@ -519,7 +519,7 @@ function PlannerCalendar({
                     ) : null}
                   </div>
                 ))}
-                {attention.length > 3 ? <p className="px-2.5 py-2 text-muted-foreground">Open Home to review the remaining items.</p> : null}
+                {attention.length > 3 ? <p className="px-2.5 py-2 text-muted-foreground">Open Today to review the remaining items.</p> : null}
               </div>
             ) : null}
           </div>

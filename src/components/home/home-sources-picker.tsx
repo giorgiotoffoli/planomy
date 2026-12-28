@@ -100,8 +100,8 @@ export default function HomeSourcesPicker({
           size="sm"
           title={
             allEnabled
-              ? 'All sources are shown on Home'
-              : `${enabledCount} of ${sources.length} sources are shown on Home`
+              ? 'All sources are shown on Today'
+              : `${enabledCount} of ${sources.length} sources are shown on Today`
           }
           className={`h-8 shrink-0 rounded-xl px-3 shadow-[0_6px_20px_rgba(62,84,120,0.05)] ${
             allEnabled
@@ -115,13 +115,13 @@ export default function HomeSourcesPicker({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] p-2.5">
         <PopoverHeader className="px-1.5 pb-2">
-          <PopoverTitle className="text-sm font-semibold">Show in Home</PopoverTitle>
+          <PopoverTitle className="text-sm font-semibold">Show in Today</PopoverTitle>
           <PopoverDescription className="text-xs">
-            Choose which sources appear in your Home feed.
+            Choose which sources appear in your Today feed.
           </PopoverDescription>
         </PopoverHeader>
 
-        <div className="space-y-0.5" role="group" aria-label="Home sources">
+        <div className="space-y-0.5" role="group" aria-label="Today sources">
           {sources.map((source) => {
             const label = sourceLabel(source, listsById)
             const inputId =
@@ -143,7 +143,7 @@ export default function HomeSourcesPicker({
                     onCheckedChange={(value) =>
                       onSourceChange(source, value === true)
                     }
-                    aria-label={`${checked ? 'Hide' : 'Show'} ${label} on Home`}
+                    aria-label={`${checked ? 'Hide' : 'Show'} ${label} on Today`}
                     className="mt-0.5 border-slate-300 data-[state=checked]:border-blue-600 data-[state=checked]:bg-blue-600 data-[state=checked]:text-white focus-visible:ring-blue-500/40 dark:border-input"
                   />
                   <label
@@ -188,10 +188,10 @@ export default function HomeSourcesPicker({
             const categoryGroupId = `home-source-categories-${source.listId}`
             const actionLabel =
               state === 'disabled'
-                ? `Show ${label} on Home`
+                ? `Show ${label} on Today`
                 : state === 'partial'
-                  ? `Show all ${label} categories on Home`
-                  : `Hide ${label} on Home`
+                  ? `Show all ${label} categories on Today`
+                  : `Hide ${label} on Today`
 
             return (
               <Collapsible
@@ -274,7 +274,7 @@ export default function HomeSourcesPicker({
                               onCheckedChange={(value) =>
                                 onCategoryChange(category.id, value === true)
                               }
-                              aria-label={`${categoryChecked ? 'Hide' : 'Show'} ${category.title} on Home`}
+                              aria-label={`${categoryChecked ? 'Hide' : 'Show'} ${category.title} on Today`}
                               className="cursor-pointer border-slate-300 data-[state=checked]:border-blue-600 data-[state=checked]:bg-blue-600 data-[state=checked]:text-white focus-visible:ring-blue-500/40 dark:border-input"
                             />
                             <label

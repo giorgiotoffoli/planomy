@@ -918,7 +918,7 @@ export default function TaskWorkspace({
         <ListDropTray lists={localLists} />
         <div
           ref={listScrollRootRef}
-          className="min-h-0 flex-1 overflow-y-auto bg-background px-4 pb-5 pt-0 sm:px-6 sm:pb-6 sm:pt-8 lg:px-8"
+          className="min-h-0 flex-1 overflow-y-auto bg-background px-4 pb-5 pt-0 sm:px-6 sm:pb-6 sm:pt-8 md:pb-(--workspace-dock-clearance) lg:px-8"
         >
           <CollapsiblePageHeader
             headerTitle={localHeaderTitle}
