@@ -539,7 +539,7 @@ export default function ListDetailScreen() {
         </> : null}
 
         {sheet?.type === 'list-color' && list ? <>
-          <SheetHeading title="Choose list color" subtitle="The color appears across Lists, Home, and Calendar." />
+          <SheetHeading title="Choose list color" subtitle="The color appears across Lists, Today, and Calendar." />
           <View style={styles.colorGrid}>{PLANOMY_LIST_COLORS.map(({ id: color }) => <ColorChoice key={color} color={color} listColor={list.color} selected={list.color === color} onPress={() => void changeListColor(color)} />)}</View>
         </> : null}
 

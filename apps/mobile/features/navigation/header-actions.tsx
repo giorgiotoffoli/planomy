@@ -5,9 +5,13 @@ import { AppIcon } from '@/components/ui/primitives'
 import { useHomeTheme } from '@/features/home/theme'
 
 export function NativeTabToolbar({
+  onSearch,
+  onMore,
   onChooseHomeSources,
   homeSourcesDisabled = false,
 }: {
+  onSearch?: () => void
+  onMore?: () => void
   onChooseHomeSources?: () => void
   homeSourcesDisabled?: boolean
 }) {
@@ -16,21 +20,22 @@ export function NativeTabToolbar({
   return (
     <>
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
+        {onSearch ? <Stack.Toolbar.Button
           icon="magnifyingglass"
           accessibilityLabel="Search"
-        />
+          onPress={onSearch}
+        /> : null}
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         {onChooseHomeSources ? (
           <Stack.Toolbar.Button
             icon="line.3.horizontal.decrease"
-            accessibilityLabel="Choose Home sources"
+            accessibilityLabel="Choose Today sources"
             disabled={homeSourcesDisabled}
             onPress={onChooseHomeSources}
           />
         ) : null}
-        <Stack.Toolbar.Menu accessibilityLabel="More">
+        {onMore ? <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={onMore} /> : <Stack.Toolbar.Menu accessibilityLabel="More">
           <Stack.Toolbar.Icon sf="ellipsis" />
           <Stack.Toolbar.MenuAction
             icon="tray"
@@ -56,7 +61,7 @@ export function NativeTabToolbar({
           >
             Settings
           </Stack.Toolbar.MenuAction>
-        </Stack.Toolbar.Menu>
+        </Stack.Toolbar.Menu>}
       </Stack.Toolbar>
     </>
   )
@@ -85,16 +90,18 @@ function AndroidHeaderButton({
   )
 }
 
-export function AndroidSearchHeaderButton() {
+export function AndroidSearchHeaderButton({ onPress }: { onPress?: () => void }) {
+  if (!onPress) return null
   return (
     <AndroidHeaderButton
       name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
       label="Search"
+      onPress={onPress}
     />
   )
 }
 
-export function AndroidMoreHeaderButton() {
+export function AndroidMoreHeaderButton({ onPress }: { onPress?: () => void }) {
   function openMoreOptions() {
     Alert.alert('More', undefined, [
       { text: 'Inbox', onPress: () => router.push({ pathname: '/lists/[id]', params: { id: 'inbox' } }) },
@@ -109,7 +116,7 @@ export function AndroidMoreHeaderButton() {
     <AndroidHeaderButton
       name={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
       label="More"
-      onPress={openMoreOptions}
+      onPress={onPress ?? openMoreOptions}
     />
   )
 }

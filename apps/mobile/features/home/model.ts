@@ -18,6 +18,7 @@ import {
 } from '../../../../src/lib/home.ts'
 import { addCalendarDays, isDateKey } from '../../../../src/lib/today.ts'
 import { nextOccurrenceDate } from '../../../../src/lib/recurrence.ts'
+import type { CalendarPreferences } from '@planomy/lib/calendar-preferences'
 
 /** Decrypted, session-only view. A vault adapter owns authentication, encryption and persistence. */
 export type HomeSnapshot = {
@@ -35,6 +36,7 @@ export type HomeSnapshot = {
   events: CalendarEventWithList[]
   upcomingEvents: CalendarEventWithList[]
   preferences: HomeSourcePreferences
+  calendarPreferences?: CalendarPreferences
 }
 export type TaskDraft = {
   title: string

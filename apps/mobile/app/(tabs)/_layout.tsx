@@ -36,17 +36,22 @@ export default function TabsLayout() {
             pathname !== '/add-task'
           ) {
             addTaskIsOpening.current = true
-            router.push('/add-task')
+            if (pathname === '/notes') {
+              router.navigate({ pathname: '/(tabs)/notes', params: { create: String(Date.now()) } })
+              addTaskIsOpening.current = false
+            } else {
+              router.push('/add-task')
+            }
           }
         },
       })}
     >
-      <NativeTabs.Trigger name="home" accessibilityLabel="Home">
+      <NativeTabs.Trigger name="home" accessibilityLabel="Today">
         <NativeTabs.Trigger.Icon
-          sf={{ default: 'house', selected: 'house.fill' }}
-          md={{ default: 'home', selected: 'home' }}
+          sf={{ default: 'sun.max', selected: 'sun.max.fill' }}
+          md={{ default: 'wb_sunny', selected: 'wb_sunny' }}
         />
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="calendar" accessibilityLabel="Calendar">
         <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />
@@ -64,7 +69,7 @@ export default function TabsLayout() {
         name="compose"
         role={useDetachedSearchAction ? 'search' : undefined}
         disabled
-        accessibilityLabel="Create a task"
+        accessibilityLabel={pathname === '/notes' ? 'Create a note' : 'Create a task'}
       >
         <NativeTabs.Trigger.Icon sf="plus" md="add" />
         <NativeTabs.Trigger.Label hidden />

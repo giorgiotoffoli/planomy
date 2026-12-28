@@ -350,7 +350,7 @@ export function TaskScreen({ onDone }: { onDone?: () => void } = {}) {
               ) : null}
               {field(
                 task.stashed ? 'Unstash task' : 'Stash task',
-                task.stashed ? 'Return to Home' : 'Keep in its list',
+                task.stashed ? 'Return to Today' : 'Keep in its list',
                 () =>
                   void run(
                     { type: 'stash', id: task.id, stashed: !task.stashed },

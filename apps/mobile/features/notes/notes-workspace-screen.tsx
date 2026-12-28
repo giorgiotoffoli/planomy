@@ -7,12 +7,11 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
   useWindowDimensions,
 } from 'react-native'
-import { router, Stack, useFocusEffect } from 'expo-router'
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import * as Haptics from 'expo-haptics'
 import { AppButton, AppIcon, AppText, EmptyState, SectionHeader } from '@/components/ui/primitives'
 import { useHomeTheme, spacing, radii } from '@/features/home/theme'
@@ -173,6 +172,14 @@ export default function NotesWorkspaceScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [view, setView] = useState<NotesView>({ type: 'all' })
   const [search, setSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const { create } = useLocalSearchParams<{ create?: string }>()
+  const handledCreate = useRef<string | undefined>(undefined)
+
+  function toggleSearch() {
+    if (searchOpen) setSearch('')
+    setSearchOpen(!searchOpen)
+  }
   const [sort, setSort] = useState<NoteSort>('modified')
   const [layout, setLayout] = useState<'grid' | 'list'>('grid')
   const [sheet, setSheet] = useState<SheetState | null>(null)
@@ -265,6 +272,7 @@ export default function NotesWorkspaceScreen() {
       const requestedTagId = view.type === 'tag' ? view.id : null
       if (view.type === 'deleted') setView({ type: 'all' })
       setSearch('')
+      setSearchOpen(false)
       if (requestedTagId) {
         try {
           await notesSource.addNoteTag(created.id, requestedTagId)
@@ -279,6 +287,13 @@ export default function NotesWorkspaceScreen() {
       announce(error instanceof Error ? error.message : 'The note could not be created.')
     }
   }
+
+  useEffect(() => {
+    if (status !== 'ready' || !create || handledCreate.current === create) return
+    handledCreate.current = create
+    router.setParams({ create: undefined })
+    void createNote()
+  })
 
   async function updateNote(note: PlainNote, patch: { folder_id?: string | null; pinned?: boolean; sort_position?: number | null; accent?: string | null }) {
     if (!notesSource) return false
@@ -481,30 +496,48 @@ export default function NotesWorkspaceScreen() {
     }
   }
 
-  async function finishDrop(activeId: string, x: number, y: number) {
-    setDragging(null)
-    const candidates = [...targetRects.current.values()].filter((rect) => rect.id !== activeId)
-    const target = candidates.find((rect) => {
+  function targetAt(activeId: string, x: number, y: number) {
+    return [...targetRects.current.values()].find((rect) => {
+      if (rect.id === activeId) return false
       const currentY = rect.y - (scrollY.current - rect.scrollYAt)
       const currentX = rect.horizontal ? rect.x - (folderScrollX.current - rect.folderScrollXAt) : rect.x
       return x >= currentX && x <= currentX + rect.width && y >= currentY && y <= currentY + rect.height
     })
-    if (!target) {
+  }
+
+  function cancelDrag() {
+    setDragging(null)
+    setDropTarget(null)
+  }
+
+  function hoverNote(note: PlainNote, x: number, y: number) {
+    const target = targetAt(note.id, x, y)
+    if (target?.kind === 'folder') {
+      const valid = folderMap.has(target.id) && note.folder_id !== target.id
+      setDropTarget(`${valid ? 'folder' : 'invalid'}:${target.id}`)
+    } else {
       setDropTarget(null)
-      return
     }
+  }
+
+  async function finishDrop(activeId: string, x: number, y: number) {
+    cancelDrag()
+    const target = targetAt(activeId, x, y)
+    if (!target) return
     if (target.kind === 'root') {
       const note = workspace.notes.find((item) => item.id === activeId)
-      if (note && !note.deleted_at) await moveNote(note, null)
+      if (note && !note.deleted_at && note.folder_id) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+        await moveNote(note, null)
+      }
       return
     }
     if (target.kind === 'folder') {
       const note = workspace.notes.find((item) => item.id === activeId)
       const folder = folderMap.get(target.id)
-      if (note && folder && !note.deleted_at) {
-        setDropTarget(`folder:${folder.id}`)
+      if (note && folder && !note.deleted_at && note.folder_id !== folder.id) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
         await moveNote(note, folder.id)
-        setTimeout(() => setDropTarget(null), 300)
       }
       return
     }
@@ -539,6 +572,7 @@ export default function NotesWorkspaceScreen() {
   }
 
   const onDragStart = useCallback((id: string) => {
+    setDropTarget(null)
     setDragging(id)
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
   }, [])
@@ -565,9 +599,9 @@ export default function NotesWorkspaceScreen() {
       <Stack.Screen options={{
         title: 'Notes',
         headerLargeTitleEnabled: true,
-        ...(Platform.OS === 'android' ? { headerLeft: () => <AndroidSearchHeaderButton />, headerRight: () => <AndroidMoreHeaderButton /> } : {}),
+        ...(Platform.OS === 'android' ? { headerLeft: () => <AndroidSearchHeaderButton onPress={toggleSearch} />, headerRight: () => <AndroidMoreHeaderButton onPress={() => setSheet({ type: 'view' })} /> } : {}),
       }} />
-      <NativeTabToolbar />
+      <NativeTabToolbar onSearch={toggleSearch} onMore={() => setSheet({ type: 'view' })} />
       {notice ? (
         <View accessibilityLiveRegion="polite" style={[styles.notice, { backgroundColor: colors.surfaceElevated, borderColor: colors.separator }]}>
           <AppText variant="footnote">{notice}</AppText>
@@ -581,7 +615,7 @@ export default function NotesWorkspaceScreen() {
       ) : status === 'error' ? (
         <EmptyState
           title="Couldn’t load Notes"
-          description="Check your connection and try again. Your encrypted data stays in the vault."
+          description="Check your connection and try again."
           icon={{ ios: 'exclamationmark.arrow.trianglehead.2.clockwise.rotate.90', android: 'sync_problem', web: 'sync_problem' }}
           action={<AppButton title="Try again" onPress={() => void loadWorkspace()} />}
         />
@@ -602,38 +636,34 @@ export default function NotesWorkspaceScreen() {
           keyExtractor={(note) => note.id}
           ListHeaderComponent={(
             <View style={styles.workspaceHeader}>
-              <View style={styles.titleRow}>
-                <View style={styles.titleCopy}>
-                  <AppText variant="heading" weight="600" accessibilityRole="header">{sectionTitle}</AppText>
-                  {view.type === 'folder' && currentFolder ? <AppText tone="secondary">{folderCounts.get(currentFolder.id) ?? 0} {(folderCounts.get(currentFolder.id) ?? 0) === 1 ? 'note' : 'notes'}</AppText> : null}
+              {searchOpen ? (
+                <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.separator }]}>
+                  <AppIcon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={18} color={colors.secondary} />
+                  <TextInput
+                    autoFocus
+                    accessibilityLabel="Search notes and folders"
+                    placeholder="Search notes and folders"
+                    placeholderTextColor={colors.muted}
+                    value={search}
+                    onChangeText={setSearch}
+                    returnKeyType="search"
+                    autoCapitalize="none"
+                    style={[styles.searchInput, { color: colors.text }]}
+                  />
+                  {search ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')}><AppIcon name={{ ios: 'xmark.circle.fill', android: 'cancel', web: 'cancel' }} size={17} color={colors.muted} /></Pressable> : null}
                 </View>
-                <View style={styles.headerActions}>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Create folder" onPress={() => openFolderForm('create', undefined, currentFolder?.id ?? null)} style={[styles.headerIconButton, { backgroundColor: colors.surface, borderColor: colors.separator }]}>
-                    <AppIcon name={{ ios: 'folder.badge.plus', android: 'create_new_folder', web: 'create_new_folder' }} color={colors.accent} size={20} />
-                  </Pressable>
-                  <AppButton title="New note" icon="plus" onPress={() => void createNote()} />
-                </View>
-              </View>
-
-              <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.separator }]}>
-                <AppIcon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={18} color={colors.secondary} />
-                <TextInput
-                  accessibilityLabel="Search notes and folders"
-                  placeholder="Search notes and folders"
-                  placeholderTextColor={colors.muted}
-                  value={search}
-                  onChangeText={setSearch}
-                  returnKeyType="search"
-                  autoCapitalize="none"
-                  style={[styles.searchInput, { color: colors.text }]}
-                />
-                {search ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')}><AppIcon name={{ ios: 'xmark.circle.fill', android: 'cancel', web: 'cancel' }} size={17} color={colors.muted} /></Pressable> : null}
-              </View>
+              ) : null}
 
               <View style={styles.controlRow}>
+                <ScrollView style={styles.filterScroll} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.viewChips}>
+                  <ViewChip title="All Notes" selected={view.type === 'all'} onPress={() => setView({ type: 'all' })} />
+                  <MeasuredTarget id="unfiled" kind="root" scrollY={scrollY} folderScrollX={folderScrollX} onMeasure={measureTarget} onRemove={removeTarget}>
+                    <ViewChip title="Unfiled" selected={view.type === 'unfiled'} onPress={() => setView({ type: 'unfiled' })} />
+                  </MeasuredTarget>
+                  {workspace.tags.map((tag) => <ViewChip key={tag.id} title={tag.name} selected={view.type === 'tag' && view.id === tag.id} icon={{ ios: 'number', android: 'tag', web: 'tag' }} onPress={() => setView({ type: 'tag', id: tag.id })} onLongPress={() => setSheet({ type: 'tag-actions', id: tag.id })} />)}
+                </ScrollView>
                 <Pressable accessibilityRole="button" accessibilityLabel={`Sort notes, ${sortOptions.find((option) => option.value === sort)?.label}`} onPress={() => setSheet({ type: 'sort' })} style={[styles.controlButton, { backgroundColor: colors.surface, borderColor: colors.separator }]}>
                   <AppIcon name={{ ios: 'arrow.up.arrow.down', android: 'sort', web: 'sort' }} size={17} color={colors.secondary} />
-                  <AppText variant="footnote">{sortOptions.find((option) => option.value === sort)?.label}</AppText>
                 </Pressable>
                 <View style={[styles.segment, { backgroundColor: colors.surface, borderColor: colors.separator }]}>
                   <Pressable accessibilityRole="button" accessibilityLabel="Grid view" accessibilityState={{ selected: layout === 'grid' }} onPress={() => { setLayout('grid'); void Haptics.selectionAsync() }} style={[styles.segmentButton, layout === 'grid' && { backgroundColor: colors.surfaceElevated }]}>
@@ -643,19 +673,7 @@ export default function NotesWorkspaceScreen() {
                     <AppIcon name={{ ios: 'list.bullet', android: 'view_list', web: 'view_list' }} size={17} color={layout === 'list' ? colors.accent : colors.secondary} />
                   </Pressable>
                 </View>
-                <Pressable accessibilityRole="button" accessibilityLabel="Notes views and tags" onPress={() => setSheet({ type: 'view' })} style={[styles.moreButton, { backgroundColor: colors.surface, borderColor: colors.separator }]}>
-                  <AppIcon name={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }} size={20} color={colors.secondary} />
-                </Pressable>
               </View>
-
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.viewChips}>
-                <ViewChip title="All Notes" selected={view.type === 'all'} onPress={() => setView({ type: 'all' })} />
-                <MeasuredTarget id="unfiled" kind="root" scrollY={scrollY} folderScrollX={folderScrollX} onMeasure={measureTarget} onRemove={removeTarget}>
-                  <ViewChip title="Unfiled" selected={view.type === 'unfiled'} onPress={() => setView({ type: 'unfiled' })} />
-                </MeasuredTarget>
-                <ViewChip title="Recently Deleted" selected={view.type === 'deleted'} icon={{ ios: 'trash', android: 'delete_outline', web: 'delete_outline' }} onPress={() => setView({ type: 'deleted' })} />
-                {workspace.tags.map((tag) => <ViewChip key={tag.id} title={tag.name} selected={view.type === 'tag' && view.id === tag.id} icon={{ ios: 'number', android: 'tag', web: 'tag' }} onPress={() => setView({ type: 'tag', id: tag.id })} onLongPress={() => setSheet({ type: 'tag-actions', id: tag.id })} />)}
-              </ScrollView>
 
               {currentFolder ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.breadcrumbs}>
@@ -675,7 +693,9 @@ export default function NotesWorkspaceScreen() {
                 <View style={styles.folderSection}>
                   <View style={styles.sectionTitleRow}>
                     <SectionHeader title={currentFolder ? 'Subfolders' : 'Folders'} count={visibleFolders.length} />
-                    {sort === 'manual' ? <AppText variant="caption" tone="muted">Drag to reorder</AppText> : null}
+                    <Pressable accessibilityRole="button" accessibilityLabel="Create folder" onPress={() => openFolderForm('create', undefined, currentFolder?.id ?? null)} style={styles.headerIconButton}>
+                      <AppIcon name={{ ios: 'folder.badge.plus', android: 'create_new_folder', web: 'create_new_folder' }} color={colors.accent} size={20} />
+                    </Pressable>
                   </View>
                   {visibleFolders.length ? (
                     <FlatList<PlainFolder>
@@ -703,17 +723,16 @@ export default function NotesWorkspaceScreen() {
                             onLongPress={() => { setSheet({ type: 'folder-actions', id: folder.id }); void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) }}
                             onDragStart={() => onDragStart(folder.id)}
                             onDrop={(x, y) => void finishFolderDrop(folder.id, x, y)}
+                            dragging={dragging === folder.id}
+                            receiving={dropTarget === `folder:${folder.id}`}
+                            invalid={dropTarget === `invalid:${folder.id}`}
+                            onCancel={cancelDrag}
                             draggable={sort === 'manual'}
                           />
                         </MeasuredTarget>
                       )}
                     />
-                  ) : (
-                    <Pressable onPress={() => openFolderForm('create', undefined, currentFolder?.id ?? null)} style={[styles.emptyFolder, { borderColor: colors.separator, backgroundColor: colors.surface }]}>
-                      <AppIcon name={{ ios: 'folder.badge.plus', android: 'create_new_folder', web: 'create_new_folder' }} size={21} color={colors.accent} />
-                      <AppText tone="secondary">{search ? 'No matching folders' : currentFolder ? 'Add a subfolder' : 'Create your first folder'}</AppText>
-                    </Pressable>
-                  )}
+                  ) : null}
                 </View>
               ) : null}
 
@@ -733,7 +752,8 @@ export default function NotesWorkspaceScreen() {
                           folderName={folderMap.get(note.folder_id ?? '')?.name}
                           onOpen={() => openNote(note.id)}
                           onLongPress={() => { setSheet({ type: 'note-actions', id: note.id }); void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) }}
-                          onPin={() => void pinNote(note)}
+                          onCancel={cancelDrag}
+                          onHover={(x, y) => hoverNote(note, x, y)}
                           onDragStart={() => onDragStart(note.id)}
                           onDrop={(x, y) => void finishDrop(note.id, x, y)}
                           dragging={dragging === note.id}
@@ -745,18 +765,16 @@ export default function NotesWorkspaceScreen() {
                   />
                 </View>
               ) : null}
-              <View style={styles.notesHeading}>
-                <SectionHeader title={view.type === 'all' ? 'Notes' : sectionTitle} count={regularNotes.length} />
-                {sort === 'manual' ? <AppText variant="caption" tone="muted">Drag to organize</AppText> : null}
-              </View>
+              {view.type === 'deleted' || view.type === 'tag' ? (
+                <SectionHeader title={sectionTitle} count={regularNotes.length} />
+              ) : null}
             </View>
           )}
-          ListEmptyComponent={(
+          ListEmptyComponent={pinnedNotes.length ? undefined : (
             <EmptyState
-              title={search ? 'No matching notes' : view.type === 'deleted' ? 'Nothing deleted' : currentFolder ? 'This folder is empty' : 'Your notes live here'}
-              description={search ? 'Try a different search.' : view.type === 'deleted' ? 'Deleted notes will stay here until you restore or permanently remove them.' : 'Create a note to get started.'}
+              title={search ? 'No matching notes' : view.type === 'deleted' ? 'Nothing deleted' : currentFolder ? 'This folder is empty' : 'No notes yet'}
+              description={search ? 'Try a different search.' : view.type === 'deleted' ? 'Deleted notes will stay here until you restore or permanently remove them.' : 'Use the plus button to create a note.'}
               icon={{ ios: view.type === 'deleted' ? 'trash' : 'note.text', android: view.type === 'deleted' ? 'delete_outline' : 'note_alt', web: view.type === 'deleted' ? 'delete_outline' : 'note_alt' }}
-              action={!search && view.type !== 'deleted' ? <AppButton title="Create a note" icon="plus" onPress={() => void createNote()} /> : undefined}
             />
           )}
           renderItem={({ item: note }) => (
@@ -766,7 +784,8 @@ export default function NotesWorkspaceScreen() {
                 folderName={folderMap.get(note.folder_id ?? '')?.name}
                 onOpen={() => openNote(note.id)}
                 onLongPress={() => { setSheet({ type: 'note-actions', id: note.id }); void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) }}
-                onPin={() => void pinNote(note)}
+                onCancel={cancelDrag}
+                onHover={(x, y) => hoverNote(note, x, y)}
                 onDragStart={() => onDragStart(note.id)}
                 onDrop={(x, y) => void finishDrop(note.id, x, y)}
                 dragging={dragging === note.id}
@@ -829,12 +848,14 @@ export default function NotesWorkspaceScreen() {
 
         {sheet?.type === 'view' ? (
           <>
-            <SheetHeading title="Notes views" subtitle="Browse notes by folder, tag, or state." />
-            <SheetAction title="All Notes" icon={{ ios: 'note.text', android: 'note_alt', web: 'note_alt' }} selected={view.type === 'all'} onPress={() => { setView({ type: 'all' }); setSheet(null) }} />
-            <SheetAction title="Unfiled" icon={{ ios: 'tray', android: 'move_to_inbox', web: 'move_to_inbox' }} selected={view.type === 'unfiled'} onPress={() => { setView({ type: 'unfiled' }); setSheet(null) }} />
+            <SheetHeading title="Notes options" />
             <SheetAction title="Recently Deleted" icon={{ ios: 'trash', android: 'delete_outline', web: 'delete_outline' }} selected={view.type === 'deleted'} onPress={() => { setView({ type: 'deleted' }); setSheet(null) }} />
             <SheetAction title="New tag" icon={{ ios: 'number', android: 'add', web: 'add' }} onPress={() => openTagForm('create')} />
             {workspace.tags.map((tag) => <SheetAction key={tag.id} title={`# ${tag.name}`} icon={{ ios: 'number', android: 'tag', web: 'tag' }} selected={view.type === 'tag' && view.id === tag.id} onPress={() => { setView({ type: 'tag', id: tag.id }); setSheet(null) }} />)}
+            <SheetAction title="Inbox" onPress={() => { setSheet(null); router.push({ pathname: '/lists/[id]', params: { id: 'inbox' } }) }} />
+            <SheetAction title="Deadlines" onPress={() => { setSheet(null); router.push('/deadlines') }} />
+            <SheetAction title="Archive" onPress={() => { setSheet(null); router.push('/archive') }} />
+            <SheetAction title="Settings" onPress={() => { setSheet(null); router.push('/settings') }} />
           </>
         ) : null}
 
@@ -943,32 +964,27 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   list: { flex: 1 },
   listContent: { paddingHorizontal: spacing.md, paddingBottom: spacing.xxxl, flexGrow: 1 },
-  workspaceHeader: { paddingTop: spacing.sm, gap: spacing.lg },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  titleCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  workspaceHeader: { paddingTop: spacing.xs, gap: spacing.sm },
   headerIconButton: { width: 44, height: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.md, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   searchBox: { minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.md, borderCurve: 'continuous', paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   searchInput: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: spacing.sm },
   controlRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  controlButton: { minHeight: 42, flex: 1, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.md, borderCurve: 'continuous', paddingHorizontal: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  filterScroll: { flex: 1, minWidth: 0 },
+  controlButton: { width: 42, minHeight: 42, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.md, borderCurve: 'continuous', paddingHorizontal: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   segment: { flexDirection: 'row', borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.md, borderCurve: 'continuous', padding: 2, gap: 2 },
   segmentButton: { width: 37, height: 36, borderRadius: 9, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
-  moreButton: { width: 42, height: 42, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.md, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   viewChips: { gap: spacing.sm, paddingRight: spacing.md },
-  viewChip: { minHeight: 36, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.pill, borderCurve: 'continuous', paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  viewChip: { minHeight: 36, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.pill, borderCurve: 'continuous', paddingHorizontal: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   breadcrumbs: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xs },
   crumb: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   folderSection: { gap: spacing.sm },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   folderList: { gap: spacing.xs, paddingVertical: spacing.xs },
-  emptyFolder: { minHeight: 62, borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderRadius: radii.md, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
   pinnedSection: { gap: spacing.sm },
   pinnedList: { paddingVertical: spacing.xs, paddingRight: spacing.sm },
   pinnedCell: { width: 270 },
-  notesHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.xs },
-  gridRow: { gap: spacing.xs },
-  gridCell: { flex: 1, minWidth: 0 },
+  gridRow: { gap: spacing.xs, alignItems: 'flex-start', justifyContent: 'flex-start' },
+  gridCell: { flex: 1, minWidth: 0, maxWidth: '50%', flexBasis: 0 },
   state: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   notice: { position: 'absolute', zIndex: 10, bottom: spacing.lg, left: spacing.lg, right: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.md, borderCurve: 'continuous', padding: spacing.md, boxShadow: '0px 5px 16px rgba(0,0,0,0.14)' },
   sheetHeading: { gap: spacing.xxs, paddingBottom: spacing.xs },

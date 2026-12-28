@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgendaBlock, CalendarEventWithList } from '@planomy/types'
 import { previewSnapshot } from './model.ts'
-import { projectMobileHomeDay } from './mobile-home-model.ts'
+import { projectMobileHomeDay, remainingTimeline, todayCaptureSlot } from './mobile-home-model.ts'
+import { projectHomeTimeline, slotInGap, timelineActivityHeight, timelineGapHeight, timelinePosition } from '../../../../src/lib/home-timeline.ts'
 
 const day = '2026-10-22'
 
@@ -34,6 +35,69 @@ function timedEvent(event: CalendarEventWithList, id: string, startsAt: string, 
     ends_at: endsAt,
   }
 }
+
+test('elapsed appointments and gaps collapse together while the active gap retains its capture bounds', () => {
+  const sample = previewSnapshot(day).events[0]
+  const events = [
+    timedEvent(sample, 'morning', `${day}T08:00:00`, `${day}T09:00:00`),
+    timedEvent(sample, 'lunch', `${day}T12:00:00`, `${day}T12:30:00`),
+  ]
+  const { segments } = projectHomeTimeline(day, events, [])
+  const now = new Date(`${day}T10:00:00`).getTime()
+  const visible = remainingTimeline(segments, now)
+  assert.deepEqual(visible.map(({ kind }) => kind), ['gap', 'busy', 'gap'])
+  const gap = visible[0]
+  assert.ok(gap.kind === 'gap')
+  assert.equal(gap.start, new Date(`${day}T09:00:00`).getTime())
+  assert.equal(slotInGap(gap, now)?.start, now)
+  assert.equal(timelinePosition(now, [gap], [{ top: 0, height: 60 }]), 20)
+  assert.equal(segments.length, 5)
+
+  const evening = remainingTimeline(segments, new Date(`${day}T22:00:00`).getTime())
+  assert.deepEqual(evening.map(({ kind }) => kind), ['gap'])
+})
+
+test('collapse trims ended events from an overlap without hiding the active task or upcoming events', () => {
+  const snapshot = previewSnapshot(day)
+  const sample = snapshot.events[0]
+  const { segments } = projectHomeTimeline(day, [
+    timedEvent(sample, 'ended', `${day}T08:30:00`, `${day}T10:00:00`),
+    timedEvent(sample, 'upcoming', `${day}T10:30:00`, `${day}T11:00:00`),
+  ], [block('active', 'today', `${day}T09:30:00`, `${day}T10:45:00`, snapshot)])
+  const first = remainingTimeline(segments, new Date(`${day}T10:00:00`).getTime())[0]
+  assert.ok(first.kind === 'busy')
+  assert.deepEqual(first.activities.map(({ id }) => id), ['task:active', 'event:upcoming'])
+  assert.equal(first.start, new Date(`${day}T09:30:00`).getTime())
+})
+
+test('an empty timeline keeps a schedulable gap and the shared duration scales stay bounded', () => {
+  const { segments } = projectHomeTimeline(day, [], [])
+  assert.deepEqual(remainingTimeline(segments, new Date(`${day}T14:00:00`).getTime()), segments)
+  const minute = 60_000
+  assert.ok(timelineGapHeight(5 * minute) < timelineGapHeight(30 * minute))
+  assert.equal(timelineGapHeight(8 * 60 * minute), timelineGapHeight(24 * 60 * minute))
+  assert.ok(timelineActivityHeight(5 * minute) < timelineActivityHeight(60 * minute))
+})
+
+test('a five-minute gap can capture a short event without crossing midnight or including elapsed time', () => {
+  const start = new Date(`${day}T23:55:00`).getTime()
+  const end = new Date('2026-10-23T00:00:00').getTime()
+  const gap = { kind: 'gap' as const, start, end }
+  assert.deepEqual(todayCaptureSlot(gap, day, null), { start, end })
+  assert.deepEqual(todayCaptureSlot(gap, day, start + 60_000), { start: start + 60_000, end })
+  assert.equal(todayCaptureSlot(gap, day, end - 30_000), null)
+})
+
+test('clips cross-midnight events to the selected date and keeps the overnight event active after midnight', () => {
+  const sample = previewSnapshot(day).events[0]
+  const { segments } = projectHomeTimeline(day, [
+    timedEvent(sample, 'overnight', '2026-10-21T23:30:00', `${day}T00:30:00`),
+  ], [])
+  const first = remainingTimeline(segments, new Date(`${day}T00:15:00`).getTime())[0]
+  assert.ok(first.kind === 'busy')
+  assert.equal(first.start, new Date(`${day}T00:00:00`).getTime())
+  assert.equal(first.activities[0].id, 'event:overnight')
+})
 
 test('keeps every daily selection available when an Anytime section exceeds thirty tasks', () => {
   const snapshot = previewSnapshot(day)

@@ -11,27 +11,19 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { AgendaBlock, CalendarEventWithList, Category, RecurrenceRule, TaskOccurrence, TaskWithList } from '@planomy/types'
+import type { AgendaBlock, CalendarEventWithList, RecurrenceRule, TaskOccurrence, TaskWithList } from '@planomy/types'
 import { addCalendarDays, localDateKey } from '@planomy/lib/today'
-import { formatTime, type TimeFormat } from '@planomy/lib/calendar-preferences'
+import { DEFAULT_CALENDAR_PREFERENCES, formatTime, type CalendarFirstDay } from '@planomy/lib/calendar-preferences'
 import {
   generateOccurrenceDateKeys,
 } from '@planomy/lib/recurrence'
-import {
-  homeTimelineWeek,
-  slotInGap,
-  timelineActivityHeight,
-  timelineGapHeight,
-  timelinePosition,
-  type TimelineActivity,
-  type TimelineGap,
-  type TimelineSegment,
-} from '../../../../src/lib/home-timeline'
+import { homeTimelineWeek } from '../../../../src/lib/home-timeline'
 import type { PlainNote } from '@planomy/lib/notes'
-import { CalendarDayCell, CalendarEventCard } from '@/components/calendar'
+import { CalendarDayCell } from '@/components/calendar'
 import { TaskRow } from '@/components/tasks'
 import { AppButton, AppIcon, AppSurface, AppText, EmptyState } from '@/components/ui/primitives'
 import { NotePaperCard } from '@/features/notes/notes-cards'
@@ -39,18 +31,16 @@ import { NativeSheet } from '@/features/notes/native-sheet'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { useHome } from './provider'
 import { projectMobileHomeDay } from './mobile-home-model'
-import { eventDisplayColor, listIdentityColors, useHomeTheme, spacing, radii } from './theme'
+import { useHomeTheme, spacing, radii, hitTargets } from './theme'
 import { SourcesBottomSheet } from './sources-bottom-sheet'
 import type { HomeEventDraft, HomeSnapshot } from './model'
-import { localTimeCandidates, dayBounds } from '../../../../src/lib/agenda'
-import { AndroidMoreHeaderButton, AndroidSearchHeaderButton, NativeTabToolbar } from '@/features/navigation/header-actions'
+import { localTimeCandidates } from '../../../../src/lib/agenda'
+import { AndroidMoreHeaderButton, NativeTabToolbar } from '@/features/navigation/header-actions'
+import { TodayTimeline } from './today-timeline'
 
 type CaptureContext = { slot?: { start: number; end: number }; day: string }
 type SheetKind = 'capture' | 'event' | 'date' | 'event-date' | 'event-start' | 'event-end' | null
 type ActiveTask = { task: TaskWithList; block?: AgendaBlock; occurrenceId?: string }
-const timeFormat: TimeFormat = '24h'
-const noop = () => {}
-const noopDrop = () => {}
 
 function dateValue(day: string) {
   const [year, month, date] = day.split('-').map(Number)
@@ -78,48 +68,6 @@ function eventDate(event: CalendarEventWithList) {
   return `${values.year}-${values.month}-${values.day}`
 }
 
-function eventTime(event: CalendarEventWithList) {
-  if (event.all_day || !event.starts_at) return null
-  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: event.time_zone }).format(new Date(event.starts_at))
-}
-
-function durationLabel(milliseconds: number) {
-  const minutes = Math.floor(milliseconds / 60_000)
-  if (minutes < 1) return 'A moment'
-  const hours = Math.floor(minutes / 60)
-  const remainder = minutes % 60
-  return [hours ? `${hours} hr` : '', remainder ? `${remainder} min` : ''].filter(Boolean).join(' ')
-}
-
-function taskColor(task: TaskWithList, fallback: string) {
-  return task.list?.color ? listIdentityColors[task.list.color] : fallback
-}
-
-function segmentHeight(segment: TimelineSegment) {
-  if (segment.kind === 'gap') return Math.max(42, timelineGapHeight(segment.end - segment.start))
-  const stackedHeight = segment.activities.length * 76 + (segment.activities.length > 1 ? 24 : 0)
-  return Math.max(timelineActivityHeight(segment.end - segment.start), stackedHeight)
-}
-
-function timelineGeometry(segments: TimelineSegment[]) {
-  let top = 0
-  return segments.map((segment) => {
-    const height = segmentHeight(segment)
-    const item = { top, height }
-    top += height
-    return item
-  })
-}
-
-function slotForGap(gap: TimelineGap, selectedDay: string, now: number, today: string) {
-  const isCurrent = selectedDay === today && now >= gap.start && now < gap.end
-  let preferred = isCurrent ? now : gap.start
-  if (!isCurrent && gap.start <= dayBounds(selectedDay).start + 9 * 60 * 60_000 && gap.end > dayBounds(selectedDay).start + 9 * 60 * 60_000) {
-    preferred = dayBounds(selectedDay).start + 9 * 60 * 60_000
-  }
-  return slotInGap(gap, preferred)
-}
-
 function eventIsOnDay(event: CalendarEventWithList, day: string) {
   if (event.all_day) return Boolean(event.starts_on && event.ends_on && event.starts_on <= day && event.ends_on > day)
   return eventDate(event) === day
@@ -140,261 +88,52 @@ function dayCounts(day: string, snapshot: HomeSnapshot) {
   }
 }
 
-function QuietDay({ title }: { title: string }) {
-  const colors = useHomeTheme()
-  return (
-    <View style={styles.quietDay} accessibilityRole="summary">
-      <View style={[styles.quietArt, { backgroundColor: colors.accentSubtle }]}>
-        <AppIcon name={{ ios: 'sun.max.fill', android: 'wb_sunny', web: 'wb_sunny' }} size={33} color={colors.accent} />
-        <View style={[styles.quietLeaf, { backgroundColor: colors.success }]}>
-          <AppIcon name={{ ios: 'leaf.fill', android: 'eco', web: 'eco' }} size={15} color={colors.background} />
-        </View>
-      </View>
-      <AppText variant="body" weight="600" style={styles.quietTitle}>{title}</AppText>
-    </View>
-  )
-}
-
-function BoundaryFade({ color, bottom }: { color: string; bottom: number }) {
-  return (
-    <View pointerEvents="none" style={[styles.bottomFade, { bottom }]}>
-      {[0.02, 0.06, 0.12, 0.2].map((opacity, index) => <View key={index} style={{ flex: 1, backgroundColor: color, opacity }} />)}
-    </View>
-  )
-}
-
 function DayNavigation({
   day,
   today,
   snapshot,
-  compact = false,
+  firstDay,
   onPrevious,
   onNext,
   onToday,
   onChooseDate,
   onSelectDate,
-  onLayout,
 }: {
   day: string
   today: string
   snapshot: HomeSnapshot | null
-  compact?: boolean
+  firstDay: CalendarFirstDay
   onPrevious: () => void
   onNext: () => void
   onToday: () => void
   onChooseDate: () => void
   onSelectDate: (date: string) => void
-  onLayout?: ComponentProps<typeof View>['onLayout']
 }) {
   const colors = useHomeTheme()
-  const week = homeTimelineWeek(day, 0)
+  const week = homeTimelineWeek(day, firstDay)
   return (
-    <View onLayout={onLayout} style={[styles.dayNavigation, compact && styles.compactNavigation, compact && { borderBottomColor: colors.separator }, { backgroundColor: colors.background }]}>
-      {compact ? (
-        <>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${fullDate(day, today)}`} onPress={onChooseDate} style={styles.compactDate}>
-            <AppText variant="footnote" weight="600" numberOfLines={1}>{fullDate(day, today)}</AppText>
-          </Pressable>
-          {day !== today ? <Pressable accessibilityRole="button" accessibilityLabel="Go to today" onPress={onToday} style={styles.todayPill}><AppText variant="caption" weight="600" tone="accent">Today</AppText></Pressable> : null}
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={onPrevious} style={styles.dayArrow}><AppIcon name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={18} color={colors.secondary} /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={onNext} style={styles.dayArrow}><AppIcon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={18} color={colors.secondary} /></Pressable>
-        </>
-      ) : (
-        <>
-          <View style={styles.dateTitleRow}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${fullDate(day, today)}`} onPress={onChooseDate} style={styles.dateTitle}>
-              <AppText variant="footnote" tone="secondary">{new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(dateValue(day))}</AppText>
-              <AppText variant="title" weight="700" numberOfLines={1}>{new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) }).format(dateValue(day))}</AppText>
-            </Pressable>
-            <View style={styles.dateControls}>
-              {day !== today ? <Pressable accessibilityRole="button" onPress={onToday} style={styles.todayPill}><AppText variant="caption" weight="600" tone="accent">Today</AppText></Pressable> : null}
-              <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={onPrevious} style={styles.dayArrow}><AppIcon name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={19} color={colors.secondary} /></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={onNext} style={styles.dayArrow}><AppIcon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={19} color={colors.secondary} /></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Choose a date" onPress={onChooseDate} style={styles.dayArrow}><AppIcon name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} size={19} color={colors.secondary} /></Pressable>
-            </View>
-          </View>
-          <View style={styles.weekRow}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Previous week" onPress={() => onSelectDate(addCalendarDays(day, -7))} style={styles.weekArrow}><AppIcon name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={17} color={colors.secondary} /></Pressable>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.weekDays}>
-              {week.map((date) => {
-                const counts = snapshot ? dayCounts(date, snapshot) : { date, taskCount: 0, eventCount: 0 }
-                return <CalendarDayCell key={date} {...counts} selected={date === day} today={date === today} onPress={() => onSelectDate(date)} />
-              })}
-            </ScrollView>
-            <Pressable accessibilityRole="button" accessibilityLabel="Next week" onPress={() => onSelectDate(addCalendarDays(day, 7))} style={styles.weekArrow}><AppIcon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={17} color={colors.secondary} /></Pressable>
-          </View>
-        </>
-      )}
-    </View>
-  )
-}
-
-function TimelineSummary({ day, today, now, activities }: {
-  day: string
-  today: string
-  now: number
-  activities: TimelineActivity[]
-}) {
-  const colors = useHomeTheme()
-  if (day !== today) return null
-  const current = activities.filter((item) => item.start <= now && now < item.end)
-  const next = activities.find((item) => item.start > now)
-  const title = (item: TimelineActivity) => item.kind === 'event' ? item.event.title : item.block.task.title
-  return (
-    <View style={styles.summaryRow}>
-      <View style={styles.summaryCell}>
-        <AppText variant="caption" tone="secondary">Now · {formatTime(now, timeFormat)}</AppText>
-        <AppText variant="footnote" weight="600" numberOfLines={1}>{current.length ? current.map(title).join(' · ') : 'Free time'}</AppText>
-      </View>
-      {next ? <View style={[styles.summaryCell, { borderLeftColor: colors.separator }]}>
-        <AppText variant="caption" tone="secondary">Next · {formatTime(next.start, timeFormat)}</AppText>
-        <AppText variant="footnote" weight="500" numberOfLines={1}>{title(next)}</AppText>
-      </View> : null}
-    </View>
-  )
-}
-
-function TimelineView({
-  day,
-  today,
-  now,
-  timeline,
-  onCapture,
-  onOpenEvent,
-  onOpenTask,
-  onCompleteTask,
-  onTaskActions,
-  pauseSnap,
-  busy,
-  categories,
-}: {
-  day: string
-  today: string
-  now: number
-  timeline: ReturnType<typeof projectMobileHomeDay>['timeline']
-  onCapture: (slot: { start: number; end: number }) => void
-  onOpenEvent: (event: CalendarEventWithList) => void
-  onOpenTask: (task: TaskWithList) => void
-  onCompleteTask: (task: TaskWithList, occurrenceId?: string) => void
-  onTaskActions: (task: TaskWithList, block?: AgendaBlock) => void
-  pauseSnap: (paused: boolean) => void
-  busy: boolean
-  categories: Category[]
-}) {
-  const colors = useHomeTheme()
-  const { segments, allDay, activities } = timeline
-  const geometry = useMemo(() => timelineGeometry(segments), [segments])
-  const marker = day === today ? timelinePosition(now, segments, geometry) : undefined
-  const activeSegment = day === today ? segments.find((segment) => segment.start <= now && now < segment.end) : undefined
-
-  function activateNow() {
-    if (activeSegment?.kind === 'busy') {
-      const activity = activeSegment.activities.find((item) => item.start <= now && now < item.end)
-      if (activity?.kind === 'event') onOpenEvent(activity.event)
-      else if (activity?.kind === 'task') onOpenTask(activity.block.task)
-      return
-    }
-    if (activeSegment?.kind === 'gap') {
-      const slot = slotInGap(activeSegment, now)
-      if (slot) onCapture(slot)
-    }
-  }
-
-  return (
-    <View style={styles.timelineArea}>
-      <TimelineSummary day={day} today={today} now={now} activities={activities} />
-      {allDay.length ? (
-        <View style={styles.allDayGroup}>
-          <AppText variant="caption" weight="600" tone="secondary">All day</AppText>
-          <View style={styles.allDayRows}>
-            {allDay.map((event) => <CalendarEventCard key={event.id} event={event} timeLabel="All day" onPress={() => onOpenEvent(event)} />)}
-          </View>
+    <View style={[styles.dayNavigation, { backgroundColor: colors.background }]}>
+      <View style={styles.dateTitleRow}>
+        <View style={styles.dateTitle}>
+          <AppText variant="footnote" tone="secondary">{new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(dateValue(day))}</AppText>
+          <AppText variant="heading" weight="700">{new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) }).format(dateValue(day))}</AppText>
         </View>
-      ) : null}
-      {!activities.length ? <AppText variant="caption" tone="secondary" style={styles.openScheduleLabel}>Open time</AppText> : null}
-      <View style={styles.timelineTrack} accessibilityRole="group" accessibilityLabel="Daily timeline">
-        <View style={[styles.timelineRail, { backgroundColor: colors.separator }]} />
-        {segments.map((segment, index) => {
-          const key = `${segment.kind}:${segment.start}:${index}`
-          const height = geometry[index]?.height ?? segmentHeight(segment)
-          if (segment.kind === 'gap') {
-            const slot = slotForGap(segment, day, now, today)
-            const current = day === today && segment.start <= now && now < segment.end
-            const available = current ? Math.max(0, segment.end - now) : segment.end - segment.start
-            return (
-              <View key={key} style={[styles.timelineGap, { minHeight: height }]}>
-                <View style={styles.timelineTimeColumn}><AppText variant="caption" tone="secondary">{formatTime(segment.start, timeFormat)}</AppText></View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${durationLabel(available)} free. Add a task or event.`}
-                  disabled={!slot}
-                  onPress={() => slot && onCapture(slot)}
-                  onPressIn={() => pauseSnap(true)}
-                  onPressOut={() => pauseSnap(false)}
-                  style={({ pressed }) => [styles.freeGap, { borderColor: colors.separator, backgroundColor: colors.surface }, pressed && { opacity: 0.72 }, !slot && { opacity: 0.48 }]}
-                >
-                  <View style={styles.freeGapCopy}>
-                    <AppText variant="caption" weight="500" numberOfLines={1}>{slot ? `${durationLabel(available)} free` : 'A short gap'}</AppText>
-                    <AppText variant="caption" tone="secondary" numberOfLines={1}>{formatTime(segment.start, timeFormat)} – {formatTime(segment.end, timeFormat)}</AppText>
-                  </View>
-                  {slot ? <AppIcon name={{ ios: 'plus', android: 'add', web: 'add' }} size={17} color={colors.accent} /> : null}
-                </Pressable>
-                <View style={styles.timelineEndTime}><AppText variant="caption" tone="muted">{formatTime(segment.end, timeFormat)}</AppText></View>
-              </View>
-            )
-          }
-          return (
-            <View key={key} style={[styles.busyGroup, { minHeight: height }]}>
-              {segment.activities.length > 1 ? <AppText variant="caption" tone="secondary" style={styles.overlapLabel}>{segment.activities.length} overlapping</AppText> : null}
-              {segment.activities.map((activity) => {
-                const color = activity.kind === 'event'
-                  ? eventDisplayColor(activity.event, colors.warning)
-                  : taskColor(activity.block.task, colors.accent)
-                return (
-                  <View key={activity.id} style={styles.timelineActivity}>
-                    <View style={styles.timelineTimeColumn}>
-                      <AppText variant="caption" weight="600" tone="secondary">{formatTime(activity.start, timeFormat)}</AppText>
-                      {activity.end - activity.start > 60_000 ? <AppText variant="caption" tone="muted">{formatTime(activity.end, timeFormat)}</AppText> : null}
-                    </View>
-                    <View style={[styles.activityAccent, { backgroundColor: color }]} />
-                    <View style={styles.activityBody}>
-                      {activity.kind === 'event' ? (
-                        <CalendarEventCard event={activity.event} timeLabel={eventTime(activity.event)} onPress={() => onOpenEvent(activity.event)} />
-                      ) : (
-                        <TaskRow
-                          task={activity.block.task}
-                          category={categories.find((item) => item.id === activity.block.task.category_id)}
-                          today={day}
-                          metadataAppearance="plain"
-                          showDivider={false}
-                          showDeadline={activity.block.id?.startsWith('deadline:') || undefined}
-                          scheduledBlock={activity.block.id?.startsWith('deadline:') ? null : activity.block}
-                          completionDisabled={busy}
-                          onPress={() => onOpenTask(activity.block.task)}
-                          onToggleComplete={() => onCompleteTask(activity.block.task, activity.block.occurrence_id ?? undefined)}
-                          onActions={() => onTaskActions(activity.block.task, activity.block)}
-                        />
-                      )}
-                    </View>
-                  </View>
-                )
-              })}
-            </View>
-          )
-        })}
-        {marker !== undefined ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Current time ${formatTime(now, timeFormat)}. Open the current timeline item or add a task in free time.`}
-            onPress={activateNow}
-            onPressIn={() => pauseSnap(true)}
-            onPressOut={() => pauseSnap(false)}
-            style={[styles.nowScrubber, { top: Math.max(0, marker - 16) }]}
-          >
-            <View style={[styles.nowLabel, { backgroundColor: colors.danger }]}><AppText variant="caption" weight="700" style={{ color: '#FFFFFF' }}>{formatTime(now, timeFormat)}</AppText></View>
-            <View style={[styles.nowLine, { backgroundColor: colors.danger }]} />
-          </Pressable>
-        ) : null}
+        <View style={styles.dateControls}>
+          {day !== today ? <Pressable accessibilityRole="button" onPress={onToday} style={styles.todayButton}><AppText variant="caption" weight="600" tone="accent">Today</AppText></Pressable> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={onPrevious} style={styles.dayArrow}><AppIcon name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={19} color={colors.secondary} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={onNext} style={styles.dayArrow}><AppIcon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={19} color={colors.secondary} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Choose a date" onPress={onChooseDate} style={styles.dayArrow}><AppIcon name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} size={19} color={colors.secondary} /></Pressable>
+        </View>
+      </View>
+      <View style={[styles.weekRow, { borderColor: colors.separator }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous week" onPress={() => onSelectDate(addCalendarDays(day, -7))} style={styles.weekArrow}><AppIcon name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={17} color={colors.secondary} /></Pressable>
+        <ScrollView horizontal style={styles.weekScroller} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.weekDays}>
+          {week.map((date) => {
+            const counts = snapshot ? dayCounts(date, snapshot) : { date, taskCount: 0, eventCount: 0 }
+            return <CalendarDayCell timeline key={date} {...counts} selected={date === day} today={date === today} onPress={() => onSelectDate(date)} />
+          })}
+        </ScrollView>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next week" onPress={() => onSelectDate(addCalendarDays(day, 7))} style={styles.weekArrow}><AppIcon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={17} color={colors.secondary} /></Pressable>
       </View>
     </View>
   )
@@ -466,11 +205,16 @@ export function HomeScreen() {
   const colors = useHomeTheme()
   const { lockVault, state: authState, notesSource } = useAuth()
   const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
+  const carouselWidth = Math.min(680, width) - 2 * spacing.lg
+  const noteCardWidth = Math.min(270, carouselWidth - 30)
+  const bottomClearance = insets.bottom + 124
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const selectedDay = selectedDate ?? today
   const [loadedDay, setLoadedDay] = useState<string | null>(null)
   const [loadedSnapshot, setLoadedSnapshot] = useState<HomeSnapshot | null>(null)
   const selectedSnapshot = selectedDay === today ? data : loadedDay === selectedDay ? loadedSnapshot : null
+  const { firstDay, timeFormat } = selectedSnapshot?.calendarPreferences ?? data?.calendarPreferences ?? DEFAULT_CALENDAR_PREFERENCES
   const [dateLoading, setDateLoading] = useState(false)
   const [dateError, setDateError] = useState(false)
   const [sheet, setSheet] = useState<SheetKind>(null)
@@ -482,7 +226,6 @@ export function HomeScreen() {
   const [anytimeExpanded, setAnytimeExpanded] = useState(false)
   const [completedExpanded, setCompletedExpanded] = useState(false)
   const [recentNotes, setRecentNotes] = useState<PlainNote[] | null>(null)
-  const [notesBusy, setNotesBusy] = useState(false)
   const [eventTitle, setEventTitle] = useState('')
   const [eventLocation, setEventLocation] = useState('')
   const [eventDescription, setEventDescription] = useState('')
@@ -550,7 +293,7 @@ export function HomeScreen() {
   }, [notesSource]))
 
   function pauseSnap(paused: boolean) {
-    snapPaused.current = paused
+    if (paused) snapPaused.current = true
     if (snapPauseTimer.current) clearTimeout(snapPauseTimer.current)
     if (!paused) snapPauseTimer.current = setTimeout(() => { snapPaused.current = false }, 250)
   }
@@ -566,19 +309,16 @@ export function HomeScreen() {
     programmaticScroll.current = true
     scrollRef.current?.scrollTo({ y, animated: !reduceMotion })
     setTimeout(() => { programmaticScroll.current = false }, reduceMotion ? 0 : 450)
-    void Haptics.selectionAsync().catch(() => {})
   }
 
   function snapAfterRelease() {
-    if (programmaticScroll.current || sheet || activeTask || snapPaused.current || snapAnchor <= 0) return
+    if (programmaticScroll.current || sheet || activeTask || sourcesPresented || snapPaused.current || snapAnchor <= 0) return
     const y = scrollY.current
     if (y < 0 || y > snapAnchor + 18) return
-    const velocity = lastVelocity.current
-    let target: 'top' | 'anytime' | null = null
-    if (velocity > 0.35 && y > Math.min(72, snapAnchor * 0.2) && snapAnchor - y < Math.max(viewportHeight * 0.9, 220)) target = 'anytime'
-    else if (velocity < -0.35 && y < viewportHeight * 0.62) target = 'top'
-    else if (Math.abs(velocity) <= 0.35 && y > 18 && y < snapAnchor) target = y > snapAnchor * 0.54 ? 'anytime' : y < viewportHeight * 0.5 ? 'top' : null
-    if (target) scrollToRest(target)
+    const snapDistance = spacing.xxl
+    if (y > 2 && y < snapDistance && lastVelocity.current <= 0) scrollToRest('top')
+    else if (Math.abs(y - snapAnchor) > 2 && Math.abs(y - snapAnchor) <= snapDistance &&
+      (y < snapAnchor ? lastVelocity.current >= 0 : lastVelocity.current <= 0)) scrollToRest('anytime')
   }
 
   function scheduleSnap() {
@@ -588,7 +328,6 @@ export function HomeScreen() {
 
   function chooseDay(date: string) {
     if (date === selectedDay) return
-    const wasAtAnytime = snapAnchor > 0 && scrollY.current >= snapAnchor - 48
     setSelectedDate(date === today ? null : date)
     setAnytimeExpanded(false)
     setOverdueExpanded(false)
@@ -598,11 +337,9 @@ export function HomeScreen() {
       setDateLoading(false)
     } else setDateLoading(true)
     void Haptics.selectionAsync().catch(() => {})
-    if (wasAtAnytime) setTimeout(() => scrollToRest('anytime'), 80)
   }
 
   function openTask(task: TaskWithList) {
-    pauseSnap(true)
     router.push({ pathname: '/task', params: { id: task.id } })
   }
 
@@ -681,8 +418,12 @@ export function HomeScreen() {
 
   async function saveEvent() {
     const occurrenceRule: RecurrenceRule | null = eventRepeat === 'never' ? null : { frequency: eventRepeat, startDate: eventDateKey }
-    const startsAt = eventAllDay ? null : localTimeCandidates(eventDateKey, timeInput(eventStart))[0] ?? null
-    let endsAt = eventAllDay ? null : localTimeCandidates(eventDateKey, timeInput(eventEnd))[0] ?? null
+    // Preserve the selected instant when an unchanged slot ends at midnight or crosses a clock change.
+    const originalSlot = capture?.day === eventDateKey ? capture.slot : undefined
+    const resolveTime = (value: Date, original: number | undefined) =>
+      value.getTime() === original ? original : localTimeCandidates(eventDateKey, timeInput(value))[0] ?? null
+    const startsAt = eventAllDay ? null : resolveTime(eventStart, originalSlot?.start)
+    let endsAt = eventAllDay ? null : resolveTime(eventEnd, originalSlot?.end)
     if (!eventAllDay && startsAt !== null && (endsAt === null || endsAt <= startsAt)) endsAt = startsAt + 60 * 60_000
     const draft: HomeEventDraft = {
       title: eventTitle,
@@ -702,21 +443,7 @@ export function HomeScreen() {
     }
   }
 
-  async function toggleNotePin(note: PlainNote) {
-    if (!notesSource || notesBusy) return
-    setNotesBusy(true)
-    try {
-      await notesSource.setNotePinned(note.id, !note.pinned)
-      setRecentNotes((current) => current?.map((item) => item.id === note.id ? { ...item, pinned: !item.pinned } : item) ?? [])
-    } catch {
-      // Keep the Home preview available if a note metadata write fails.
-    } finally {
-      setNotesBusy(false)
-    }
-  }
-
   function openNote(note: PlainNote) {
-    pauseSnap(true)
     router.push({ pathname: '/notes/[id]', params: { id: note.id } } as never)
   }
 
@@ -770,16 +497,15 @@ export function HomeScreen() {
       <Stack.Screen
         options={{
           headerShown: true,
-          title: 'Home',
+          title: 'Today',
           headerLargeTitleEnabled: false,
           headerShadowVisible: false,
           headerTintColor: colors.accent,
           headerStyle: { backgroundColor: colors.background },
           headerTitleStyle: { color: colors.text },
           ...(Platform.OS === 'android' ? {
-            headerLeft: () => <AndroidSearchHeaderButton />,
             headerRight: () => <View style={styles.androidHeaderActions}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Choose Home sources" onPress={presentSources} style={styles.headerSourceButton}><AppIcon name={{ ios: 'line.3.horizontal.decrease', android: 'filter_list', web: 'filter_list' }} size={20} color={colors.accent} /></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Choose Today sources" onPress={presentSources} style={styles.headerSourceButton}><AppIcon name={{ ios: 'line.3.horizontal.decrease', android: 'filter_list', web: 'filter_list' }} size={20} color={colors.accent} /></Pressable>
               <AndroidMoreHeaderButton />
               {authState.status === 'unlocked' ? <Pressable accessibilityRole="button" accessibilityLabel="Lock vault" onPress={lockVault} style={styles.headerSourceButton}><AppIcon name={{ ios: 'lock.fill', android: 'lock', web: 'lock' }} size={19} color={colors.secondary} /></Pressable> : null}
             </View>,
@@ -791,8 +517,8 @@ export function HomeScreen() {
         ref={scrollRef}
         style={styles.scroll}
         contentInsetAdjustmentBehavior="automatic"
+        maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
         keyboardShouldPersistTaps="handled"
-        stickyHeaderIndices={[2]}
         scrollEventThrottle={16}
         onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
         onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y }}
@@ -801,13 +527,14 @@ export function HomeScreen() {
         onMomentumScrollBegin={() => { if (snapTimer.current) clearTimeout(snapTimer.current) }}
         onMomentumScrollEnd={(event) => { scrollY.current = event.nativeEvent.contentOffset.y; snapAfterRelease() }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void (async () => { await refresh(); if (selectedDay !== today) await loadSelectedDay(selectedDay) })() }} tintColor={colors.accent} />}
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 124 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: bottomClearance }]}
       >
         <View style={styles.contentWidth}>
           <DayNavigation
             day={selectedDay}
             today={today}
             snapshot={selectedSnapshot}
+            firstDay={firstDay}
             onPrevious={() => chooseDay(addCalendarDays(selectedDay, -1))}
             onNext={() => chooseDay(addCalendarDays(selectedDay, 1))}
             onToday={() => chooseDay(today)}
@@ -817,110 +544,99 @@ export function HomeScreen() {
         </View>
         <View style={styles.timelineSection}>
           {dateError ? <View style={styles.loadError}><AppText variant="footnote" tone="secondary">This date could not be loaded.</AppText><AppButton title="Try again" variant="ghost" onPress={() => void loadSelectedDay(selectedDay)} /></View> : null}
-          {dateLoading || (status === 'ready' && !selectedSnapshot) ? <View style={styles.loadingTimeline}><ActivityIndicator color={colors.accent} /><AppText variant="caption" tone="secondary">Opening the day…</AppText></View> : null}
+          {dateLoading || (status === 'ready' && !selectedSnapshot && !dateError) ? <View style={styles.loadingTimeline}><ActivityIndicator color={colors.accent} /><AppText variant="caption" tone="secondary">Opening the day…</AppText></View> : null}
           {projection && selectedSnapshot ? (
-            <>
-              {!projection.timeline.activities.length && !projection.timeline.allDay.length ? (
-                <QuietDay title={selectedDay > today ? 'Nothing planned yet' : activeAnytime.length ? 'Your schedule is open' : completedAnytime.length ? 'All caught up' : 'A little room to breathe'} />
-              ) : null}
-              <TimelineView
-                day={selectedDay}
-                today={today}
-                now={now}
-                timeline={projection.timeline}
-                onCapture={(slot) => openCapture({ day: selectedDay, slot })}
-                onOpenEvent={() => router.navigate({ pathname: '/(tabs)/calendar', params: { date: selectedDay } })}
-                onOpenTask={openTask}
-                onCompleteTask={completeTask}
-                onTaskActions={openTaskActions}
-                pauseSnap={pauseSnap}
-                busy={busy}
-                categories={selectedSnapshot.categories}
-              />
-              <Pressable accessibilityRole="button" accessibilityLabel={`Anytime, ${activeAnytime.length} tasks`} onPress={() => scrollToRest('anytime')} onPressIn={() => pauseSnap(true)} onPressOut={() => pauseSnap(false)} style={({ pressed }) => [styles.anytimePreview, { borderTopColor: colors.separator }, pressed && { opacity: 0.72 }]}>
-                <View style={styles.previewCopy}>
-                  <AppText variant="footnote" weight="600">Anytime</AppText>
-                  <AppText variant="caption" tone="secondary">{activeAnytime.length ? `${activeAnytime.length} task${activeAnytime.length === 1 ? '' : 's'} without a time` : 'A clear space for the day'}</AppText>
-                </View>
-                <View style={styles.previewRight}><AppText variant="footnote" weight="600" tone="secondary">{activeAnytime.length}</AppText><AppIcon name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={18} color={colors.secondary} /></View>
-              </Pressable>
-            </>
+            <TodayTimeline
+              key={selectedDay}
+              day={selectedDay}
+              today={today}
+              now={now}
+              timeFormat={timeFormat}
+              reduceMotion={reduceMotion}
+              timeline={projection.timeline}
+              onCapture={(slot) => openCapture({ day: selectedDay, slot })}
+              onOpenEvent={() => router.navigate({ pathname: '/(tabs)/calendar', params: { date: selectedDay } })}
+              onOpenTask={openTask}
+              onCompleteTask={completeTask}
+              onTaskActions={openTaskActions}
+              pauseSnap={pauseSnap}
+              busy={busy}
+              categories={selectedSnapshot.categories}
+            />
           ) : null}
         </View>
-        <DayNavigation
-          day={selectedDay}
-          today={today}
-          snapshot={selectedSnapshot}
-          compact
-          onPrevious={() => chooseDay(addCalendarDays(selectedDay, -1))}
-          onNext={() => chooseDay(addCalendarDays(selectedDay, 1))}
-          onToday={() => chooseDay(today)}
-          onChooseDate={() => setSheet('date')}
-          onSelectDate={chooseDay}
+        <View
           onLayout={(event) => setSnapAnchor(event.nativeEvent.layout.y)}
-        />
-        <View style={styles.anytimeSection}>
-          <View style={styles.sectionTitleRow}>
-            <View style={styles.sectionTitleCopy}>
-              <AppText variant="heading" weight="700" accessibilityRole="header">Anytime</AppText>
-              <AppText variant="caption" tone="secondary">Due {selectedDay === today ? 'today' : new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(selectedDateValue)}</AppText>
+          style={[styles.restStage, { minHeight: Math.max(0, viewportHeight - bottomClearance) }]}
+        >
+          <View style={styles.anytimeSection}>
+            <View style={styles.sectionTitleRow}>
+              <View style={styles.sectionTitleCopy}>
+                <AppText variant="heading" weight="700" accessibilityRole="header">Anytime</AppText>
+                <AppText variant="caption" tone="secondary">Due {selectedDay === today ? 'today' : new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(selectedDateValue)}</AppText>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Add an Anytime task" onPress={() => openCapture({ day: selectedDay })} style={styles.addRound}><AppIcon name={{ ios: 'plus', android: 'add', web: 'add' }} size={21} color={colors.accent} /></Pressable>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Add an Anytime task" onPress={() => openCapture({ day: selectedDay })} style={styles.addRound}><AppIcon name={{ ios: 'plus', android: 'add', web: 'add' }} size={21} color={colors.accent} /></Pressable>
-          </View>
-          {dateLoading ? <View style={styles.anytimeLoading}><ActivityIndicator size="small" color={colors.accent} /></View> : null}
-          {selectedSnapshot && !dateLoading ? (
-            <>
-              {overdue.length ? (
-                <View style={[styles.overdueSection, { borderTopColor: colors.separator, borderBottomColor: colors.separator }]}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: overdueExpanded }} onPress={() => setOverdueExpanded((value) => !value)} style={styles.collapsibleHeading}>
-                    <AppIcon name={{ ios: 'exclamationmark.circle', android: 'error_outline', web: 'error_outline' }} size={17} color={colors.danger} />
-                    <AppText variant="footnote" weight="600" style={{ flex: 1 }}>Overdue</AppText>
-                    <AppText variant="caption" tone="secondary">{overdue.length}</AppText>
-                    <AppIcon name={overdueExpanded ? { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' } : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={17} color={colors.secondary} />
-                  </Pressable>
-                  {overdueExpanded ? <View style={styles.taskRows}>{overdue.map((entry, index) => <View key={`overdue-${entry.task.id}`}>{renderTask(entry.task, index < overdue.length - 1)}</View>)}</View> : null}
-                </View>
-              ) : null}
-              {activeAnytime.length ? (
-                <View style={styles.taskRows}>
-                  {(anytimeExpanded ? activeAnytime : activeAnytime.slice(0, 5)).map((entry, index, rows) => <View key={`anytime-${entry.task.id}`}>{renderTask(entry.task, index < rows.length - 1, entry.occurrence)}</View>)}
-                </View>
-              ) : null}
-              {activeAnytime.length > 5 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: anytimeExpanded }} onPress={() => setAnytimeExpanded((value) => !value)} style={styles.expandTasks}><AppText variant="footnote" weight="600" tone="accent">{anytimeExpanded ? 'Show fewer' : `Show all ${activeAnytime.length} tasks`}</AppText><AppIcon name={anytimeExpanded ? { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' } : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={16} color={colors.accent} /></Pressable> : null}
-              {completedAnytime.length ? (
-                <View style={[styles.completedSection, { borderTopColor: colors.separator }]}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: completedExpanded }} onPress={() => setCompletedExpanded((value) => !value)} style={styles.collapsibleHeading}>
-                    <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>Completed</AppText><AppText variant="caption" tone="secondary">{completedAnytime.length}</AppText>
-                  </Pressable>
-                  {completedExpanded ? <View style={styles.taskRows}>{completedAnytime.map((entry, index) => <View key={`completed-${entry.task.id}`}>{renderTask(entry.task, index < completedAnytime.length - 1, entry.occurrence)}</View>)}</View> : null}
-                </View>
-              ) : null}
-            </>
-          ) : null}
-          {!activeAnytime.length && !overdue.length ? <Pressable accessibilityRole="button" onPress={() => openCapture({ day: selectedDay })} style={styles.emptyAnytimeAdd}><AppIcon name={{ ios: 'plus.circle', android: 'add_circle_outline', web: 'add_circle_outline' }} size={19} color={colors.accent} /><AppText variant="footnote" tone="accent" weight="500">Add a task for Anytime</AppText></Pressable> : null}
-        </View>
-        <View style={styles.notesSection}>
-          <View style={styles.sectionTitleRow}>
-            <AppText variant="heading" weight="700" accessibilityRole="header" style={{ flex: 1 }}>Recent Notes</AppText>
-            <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/notes')} style={styles.seeAllNotes}><AppText variant="footnote" tone="secondary" weight="500">See all</AppText><AppIcon name={{ ios: 'arrow.up.right', android: 'north_east', web: 'north_east' }} size={14} color={colors.secondary} /></Pressable>
+            {dateLoading ? <View style={styles.anytimeLoading}><ActivityIndicator size="small" color={colors.accent} /></View> : null}
+            {selectedSnapshot && !dateLoading ? (
+              <>
+                {overdue.length ? (
+                  <View style={[styles.overdueSection, { borderTopColor: colors.separator, borderBottomColor: colors.separator }]}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: overdueExpanded }} onPress={() => setOverdueExpanded((value) => !value)} style={styles.collapsibleHeading}>
+                      <AppIcon name={{ ios: 'exclamationmark.circle', android: 'error_outline', web: 'error_outline' }} size={17} color={colors.danger} />
+                      <AppText variant="footnote" weight="600" style={{ flex: 1 }}>Overdue</AppText>
+                      <AppText variant="caption" tone="secondary">{overdue.length}</AppText>
+                      <AppIcon name={overdueExpanded ? { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' } : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={17} color={colors.secondary} />
+                    </Pressable>
+                    {overdueExpanded ? <View style={styles.taskRows}>{overdue.map((entry, index) => <View key={`overdue-${entry.task.id}`}>{renderTask(entry.task, index < overdue.length - 1)}</View>)}</View> : null}
+                  </View>
+                ) : null}
+                {activeAnytime.length ? (
+                  <View style={styles.taskRows}>
+                    {(anytimeExpanded ? activeAnytime : activeAnytime.slice(0, 5)).map((entry, index, rows) => <View key={`anytime-${entry.task.id}`}>{renderTask(entry.task, index < rows.length - 1, entry.occurrence)}</View>)}
+                  </View>
+                ) : null}
+                {activeAnytime.length > 5 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: anytimeExpanded }} onPress={() => setAnytimeExpanded((value) => !value)} style={styles.expandTasks}><AppText variant="footnote" weight="600" tone="accent">{anytimeExpanded ? 'Show fewer' : `Show all ${activeAnytime.length} tasks`}</AppText><AppIcon name={anytimeExpanded ? { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' } : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={16} color={colors.accent} /></Pressable> : null}
+                {completedAnytime.length ? (
+                  <View style={[styles.completedSection, { borderTopColor: colors.separator }]}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: completedExpanded }} onPress={() => setCompletedExpanded((value) => !value)} style={styles.collapsibleHeading}>
+                      <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>Completed</AppText><AppText variant="caption" tone="secondary">{completedAnytime.length}</AppText>
+                    </Pressable>
+                    {completedExpanded ? <View style={styles.taskRows}>{completedAnytime.map((entry, index) => <View key={`completed-${entry.task.id}`}>{renderTask(entry.task, index < completedAnytime.length - 1, entry.occurrence)}</View>)}</View> : null}
+                  </View>
+                ) : null}
+              </>
+            ) : null}
+            {selectedSnapshot && !dateLoading && !dateError && !activeAnytime.length && !overdue.length && !completedAnytime.length
+              ? <AppText variant="footnote" tone="secondary">No Anytime tasks</AppText>
+              : null}
           </View>
           {recentNotes?.length ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.noteCarousel}>
-              {recentNotes.slice(0, 4).map((note) => <View key={note.id} style={styles.noteCard}>
-                <NotePaperCard note={note} layout="list" draggable={false} onOpen={() => openNote(note)} onLongPress={() => openNote(note)} onPin={() => void toggleNotePin(note)} onDragStart={noop} onDrop={noopDrop} />
-              </View>)}
-            </ScrollView>
-          ) : recentNotes === null ? (
-            <View style={styles.notesLoading}><ActivityIndicator size="small" color={colors.muted} /></View>
-          ) : (
-            <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/notes')} style={[styles.newNotePrompt, { backgroundColor: colors.surface }]}>
-              <AppIcon name={{ ios: 'square.and.pencil', android: 'note_add', web: 'note_add' }} size={18} color={colors.accent} />
-              <AppText variant="caption" tone="secondary">Start a note</AppText>
-            </Pressable>
-          )}
+            <View style={styles.notesSection}>
+              <View style={styles.sectionTitleRow}>
+                <AppText variant="heading" weight="700" accessibilityRole="header" style={{ flex: 1 }}>Recent Notes</AppText>
+                <Pressable accessibilityRole="button" onPress={() => router.navigate('/(tabs)/notes')} style={styles.seeAllNotes}><AppText variant="footnote" tone="secondary" weight="500">See all</AppText><AppIcon name={{ ios: 'arrow.up.right', android: 'north_east', web: 'north_east' }} size={14} color={colors.secondary} /></Pressable>
+              </View>
+              <ScrollView
+                horizontal
+                directionalLockEnabled
+                nestedScrollEnabled
+                showsHorizontalScrollIndicator={false}
+                snapToInterval={noteCardWidth + spacing.sm}
+                decelerationRate="fast"
+                style={styles.noteCarouselScroll}
+                contentContainerStyle={styles.noteCarousel}
+              >
+                {recentNotes.map((note) => (
+                  <View key={note.id} style={{ width: noteCardWidth }}>
+                    <NotePaperCard note={note} layout="list" carousel draggable={false} onOpen={() => openNote(note)} />
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
         </View>
       </ScrollView>
-      <BoundaryFade color={colors.background} bottom={insets.bottom + 78} />
 
       <SourcesBottomSheet key={sourceSheetKey} isPresented={sourcesPresented} onDismiss={() => setSourcesPresented(false)} />
       {sheet === 'capture' && capture && !activeTask ? (
@@ -986,7 +702,7 @@ export function HomeScreen() {
       ) : null}
       {notice ? <View style={[styles.noticePosition, { bottom: insets.bottom + 88 }]} pointerEvents="box-none"><AppSurface variant="glass" style={styles.notice}><AppText variant="footnote" style={{ flex: 1 }} accessibilityLiveRegion="polite">{notice.text}</AppText>{notice.undo ? <AppButton variant="ghost" title="Undo" disabled={busy} onPress={() => { const undo = notice.undo; dismissNotice(); if (undo) void run(undo, 'Change undone') }} /> : <AppButton variant="ghost" title="OK" accessibilityLabel="Dismiss message" onPress={dismissNotice} />}</AppSurface></View> : null}
       {status !== 'ready' ? <View style={[styles.connection, { backgroundColor: colors.background }]}>
-        {status === 'loading' ? <ActivityIndicator size="large" color={colors.accent} /> : <EmptyState title={status === 'error' ? 'Couldn’t load Home' : 'Your day, kept private.'} description={status === 'error' ? 'Check your connection and try again.' : 'Unlock your vault to see your day.'} icon={status === 'error' ? { ios: 'arrow.clockwise', android: 'sync', web: 'sync' } : { ios: 'lock.shield', android: 'lock', web: 'lock' }} action={status === 'error' ? <AppButton title="Try again" onPress={() => void refresh()} /> : mode === 'preview' ? <AppButton title="Leave preview" onPress={endPreview} /> : __DEV__ ? <AppButton title="Explore sample Home" onPress={startPreview} /> : undefined} />}
+        {status === 'loading' ? <ActivityIndicator size="large" color={colors.accent} /> : <EmptyState title={status === 'error' ? 'Couldn’t load Today' : 'Your day, kept private.'} description={status === 'error' ? 'Check your connection and try again.' : 'Unlock your vault to see your day.'} icon={status === 'error' ? { ios: 'arrow.clockwise', android: 'sync', web: 'sync' } : { ios: 'lock.shield', android: 'lock', web: 'lock' }} action={status === 'error' ? <AppButton title="Try again" onPress={() => void refresh()} /> : mode === 'preview' ? <AppButton title="Leave preview" onPress={endPreview} /> : __DEV__ ? <AppButton title="Explore sample Today" onPress={startPreview} /> : undefined} />}
       </View> : null}
       {__DEV__ && mode === 'preview' ? <View style={styles.previewBadge}><AppText variant="caption" tone="secondary">Sample tasks only · No data is saved</AppText></View> : null}
     </View>
@@ -994,70 +710,39 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  scroll: { flex: 1 },
-  content: { alignItems: 'center', paddingTop: spacing.sm },
-  contentWidth: { maxWidth: 680, width: '100%', paddingHorizontal: spacing.lg },
+  screen: { flex: 1, minWidth: 0 },
+  scroll: { flex: 1, minWidth: 0 },
+  content: { width: '100%', alignItems: 'center', paddingTop: spacing.sm },
+  contentWidth: { maxWidth: 680, width: '100%', minWidth: 0, paddingHorizontal: spacing.lg },
   headerSourceButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', marginRight: spacing.sm },
   androidHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-  dayNavigation: { gap: spacing.md, paddingBottom: spacing.lg },
-  dateTitleRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  dateTitle: { flex: 1, gap: spacing.xxs },
-  dateControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-  dayArrow: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill },
-  todayPill: { minHeight: 30, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: '#007AFF14' },
-  weekRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  dayNavigation: { width: '100%', minWidth: 0, gap: spacing.xs, paddingBottom: spacing.sm },
+  dateTitleRow: { width: '100%', minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  dateTitle: { flex: 1, minWidth: 120, gap: spacing.xxs },
+  dateControls: { maxWidth: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', flexShrink: 1, gap: spacing.xxs },
+  dayArrow: { width: hitTargets.minimum, height: hitTargets.minimum, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill },
+  todayButton: { minHeight: hitTargets.minimum, justifyContent: 'center', paddingHorizontal: spacing.xs },
+  weekRow: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.md },
+  weekScroller: { flex: 1, minWidth: 0 },
   weekArrow: { width: 29, height: 42, alignItems: 'center', justifyContent: 'center' },
-  weekDays: { flexDirection: 'row', gap: spacing.xs, paddingVertical: spacing.xxs },
-  compactNavigation: { minHeight: 52, width: '100%', maxWidth: 680, paddingHorizontal: spacing.lg, paddingVertical: spacing.xxs, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#00000012', zIndex: 2 },
-  compactDate: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
-  timelineSection: { width: '100%', maxWidth: 680, paddingHorizontal: spacing.lg, gap: spacing.sm },
-  timelineArea: { gap: spacing.sm },
-  summaryRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingBottom: spacing.xs },
-  summaryCell: { flex: 1, minWidth: 0, gap: spacing.xxs, paddingLeft: spacing.sm, borderLeftWidth: 2, borderLeftColor: '#007AFF55' },
-  allDayGroup: { gap: spacing.xs, paddingBottom: spacing.xs },
-  allDayRows: { gap: spacing.xs },
-  openScheduleLabel: { paddingVertical: spacing.xs },
-  timelineTrack: { position: 'relative', gap: 0 },
-  timelineRail: { position: 'absolute', left: 69, top: 0, bottom: 0, width: 1 },
-  timelineGap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xxs },
-  timelineTimeColumn: { width: 56, alignSelf: 'stretch', alignItems: 'flex-end', justifyContent: 'center', gap: spacing.xxs },
-  freeGap: { flex: 1, minHeight: 40, borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderRadius: radii.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  freeGapCopy: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  timelineEndTime: { position: 'absolute', right: 0, bottom: -5, paddingLeft: spacing.xs, backgroundColor: 'transparent' },
-  busyGroup: { justifyContent: 'center', gap: spacing.xs, paddingVertical: spacing.xs },
-  overlapLabel: { marginLeft: 70, paddingLeft: spacing.sm },
-  timelineActivity: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm, minHeight: 68 },
-  activityAccent: { width: 3, borderRadius: radii.pill },
-  activityBody: { flex: 1, minWidth: 0, justifyContent: 'center' },
-  nowScrubber: { position: 'absolute', left: 0, right: 0, height: 32, zIndex: 5, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  nowLabel: { minWidth: 56, alignItems: 'center', paddingHorizontal: spacing.xs, paddingVertical: spacing.xxs, borderRadius: radii.pill },
-  nowLine: { height: 2, flex: 1, borderRadius: radii.pill },
-  anytimePreview: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, marginTop: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.sm },
-  previewCopy: { flex: 1, gap: spacing.xxs },
-  previewRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  anytimeSection: { width: '100%', maxWidth: 680, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xl },
-  sectionTitleRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  sectionTitleCopy: { flex: 1, gap: spacing.xxs },
+  weekDays: { flexGrow: 1, flexDirection: 'row', gap: spacing.xxs, paddingVertical: spacing.xxs },
+  timelineSection: { width: '100%', maxWidth: 680, minWidth: 0, paddingHorizontal: spacing.lg, gap: spacing.sm },
+  restStage: { width: '100%', alignItems: 'center' },
+  anytimeSection: { width: '100%', maxWidth: 680, minWidth: 0, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xl },
+  sectionTitleRow: { width: '100%', minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+  sectionTitleCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
   addRound: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, backgroundColor: '#007AFF12' },
   overdueSection: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, marginTop: spacing.xs, marginBottom: spacing.sm },
   collapsibleHeading: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   taskRows: { paddingBottom: spacing.xs },
   expandTasks: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm },
   completedSection: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: spacing.xs, paddingTop: spacing.xs },
-  emptyAnytimeAdd: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.xs },
   anytimeLoading: { minHeight: 50, justifyContent: 'center' },
-  notesSection: { width: '100%', maxWidth: 680, paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: spacing.xs },
+  notesSection: { width: '100%', maxWidth: 680, minWidth: 0, paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: spacing.xs },
+  noteCarouselScroll: { width: '100%', minWidth: 0 },
   seeAllNotes: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.xs },
   noteCarousel: { gap: spacing.sm, paddingTop: spacing.xs, paddingBottom: spacing.sm },
-  noteCard: { width: 270 },
-  notesLoading: { minHeight: 70, justifyContent: 'center' },
-  newNotePrompt: { minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.md },
-  quietDay: { minHeight: 116, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.lg },
-  quietArt: { width: 68, height: 68, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill },
-  quietLeaf: { position: 'absolute', right: -1, bottom: 1, width: 27, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, borderWidth: 2, borderColor: '#FFFFFF' },
-  quietTitle: { maxWidth: 205 },
-  loadError: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  loadError: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   loadingTimeline: { minHeight: 160, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
   sheetContent: { gap: spacing.sm, paddingBottom: spacing.sm },
   sheetDivider: { height: StyleSheet.hairlineWidth, marginVertical: spacing.xs },
@@ -1074,6 +759,5 @@ const styles = StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   connection: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: spacing.xxxl, gap: spacing.lg },
   previewBadge: { position: 'absolute', top: spacing.sm, left: spacing.sm, right: spacing.sm, alignItems: 'center' },
-  bottomFade: { position: 'absolute', left: 0, right: 0, height: 32, flexDirection: 'column-reverse' },
 })
 

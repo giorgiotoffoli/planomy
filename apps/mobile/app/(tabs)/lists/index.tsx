@@ -162,7 +162,7 @@ export default function ListsScreen() {
       {status === 'loading' ? (
         <View style={styles.state}><ActivityIndicator color={colors.accent} /><AppText tone="secondary">Loading your lists…</AppText></View>
       ) : status === 'error' || !data ? (
-        <EmptyState title="Couldn’t load Lists" description="Check your connection and try again. Your encrypted data stays in the vault." icon={{ ios: 'exclamationmark.arrow.trianglehead.2.clockwise.rotate.90', android: 'sync_problem', web: 'sync_problem' }} action={<AppButton title="Try again" onPress={() => void refresh()} />} />
+        <EmptyState title="Couldn’t load Lists" description="Check your connection and try again." icon={{ ios: 'exclamationmark.arrow.trianglehead.2.clockwise.rotate.90', android: 'sync_problem', web: 'sync_problem' }} action={<AppButton title="Try again" onPress={() => void refresh()} />} />
       ) : (
         <ScrollView
           style={styles.screen}
@@ -194,7 +194,7 @@ export default function ListsScreen() {
           {search && sortedLists.length === 0 ? <EmptyState title="No matching lists" description="Try a different search." icon={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} /> : null}
           <SectionHeader title="Inbox" subtitle="Tasks without a list" />
           <ListRow list={{ title: 'Inbox', emoji: null, color: 'blue' }} icon={unsortedIcon} taskCount={unsortedCount} onPress={() => router.push({ pathname: '/lists/[id]', params: { id: 'inbox' } })} />
-          {!data.lists.length && !unsortedCount ? <EmptyState title="Your lists live here" description="Create a list to give tasks a place." icon={{ ios: 'list.bullet', android: 'list', web: 'list' }} action={<AppButton title="Create a list" icon="plus" onPress={() => openListForm('create')} />} /> : null}
+          {!data.lists.length && !unsortedCount ? <EmptyState title="No lists yet" icon={{ ios: 'list.bullet', android: 'list', web: 'list' }} action={<AppButton title="Create a list" icon="plus" onPress={() => openListForm('create')} />} /> : null}
         </ScrollView>
       )}
 
@@ -207,7 +207,7 @@ export default function ListsScreen() {
         </> : null}
 
         {sheet?.type === 'list-color' && selectedList ? <>
-          <SheetHeading title="Choose list color" subtitle="The color appears across Lists, Home, and Calendar." />
+          <SheetHeading title="Choose list color" subtitle="The color appears across Lists, Today, and Calendar." />
           <View style={styles.colorGrid}>{PLANOMY_LIST_COLORS.map(({ id }) => <ColorChoice key={id} color={id} selected={selectedList.color === id} onPress={() => void changeListColor(selectedList, id)} />)}</View>
         </> : null}
 

@@ -1,7 +1,7 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { AppIcon } from '@/components/ui/primitives'
 import { useHomeTheme, spacing } from '@/features/home/theme'
@@ -27,40 +27,58 @@ export function accentMaterial(accent: string | null | undefined, fallback: stri
   return paperAccents[accent as keyof typeof paperAccents].folder
 }
 
+const touchSpring = { damping: 23, stiffness: 280, reduceMotion: ReduceMotion.System }
+
+function usePaperPress() {
+  const pressure = useSharedValue(1)
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: pressure.value }] }))
+  return {
+    style,
+    onPressIn: () => { pressure.set(withSpring(0.985, touchSpring)) },
+    onPressOut: () => { pressure.set(withSpring(1, touchSpring)) },
+  }
+}
+
 export function DragGrip({
   accessibilityLabel,
   onDragStart,
   onDrop,
+  onHover,
+  onCancel,
 }: {
   accessibilityLabel: string
   onDragStart: () => void
   onDrop: (x: number, y: number) => void
+  onHover?: (x: number, y: number) => void
+  onCancel?: () => void
 }) {
   const colors = useHomeTheme()
   const translateY = useSharedValue(0)
   const translateX = useSharedValue(0)
   const scale = useSharedValue(1)
   const gesture = Gesture.Pan()
-    .activateAfterLongPress(240)
+    .activateAfterLongPress(320)
     .onStart(() => {
       'worklet'
-      scale.value = withSpring(1.12, { damping: 20, stiffness: 250 })
+      scale.value = withSpring(1.12, touchSpring)
       scheduleOnRN(onDragStart)
     })
     .onUpdate((event) => {
       'worklet'
       translateY.value = event.translationY
       translateX.value = event.translationX
+      if (onHover) scheduleOnRN(onHover, event.absoluteX, event.absoluteY)
     })
     .onEnd((event) => {
       'worklet'
       scheduleOnRN(onDrop, event.absoluteX, event.absoluteY)
     })
-    .onFinalize(() => {
+    .onFinalize((_, success) => {
       'worklet'
-      translateY.value = withSpring(0, { damping: 23, stiffness: 280 })
-      translateX.value = withSpring(0, { damping: 23, stiffness: 280 })
-      scale.value = withSpring(1, { damping: 23, stiffness: 280 })
+      if (!success && onCancel) scheduleOnRN(onCancel)
+      translateY.value = withSpring(0, touchSpring)
+      translateX.value = withSpring(0, touchSpring)
+      scale.value = withSpring(1, touchSpring)
     })
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }, { translateY: translateY.value }, { scale: scale.value }],
@@ -68,7 +86,7 @@ export function DragGrip({
 
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View style={[styles.grip, { backgroundColor: colors.surface }, animatedStyle]}>
+      <Animated.View accessible accessibilityLabel={accessibilityLabel} style={[styles.grip, { backgroundColor: colors.surface }, animatedStyle]}>
         <AppIcon name={{ ios: 'line.3.horizontal', android: 'drag_indicator', web: 'drag_indicator' }} size={17} color={colors.secondary} style={{ width: 18, height: 18 }} />
       </Animated.View>
     </GestureDetector>
@@ -80,57 +98,71 @@ export function NotePaperCard({
   folderName,
   onOpen,
   onLongPress,
-  onPin,
   onLayout,
   onDragStart,
   onDrop,
+  onHover,
+  onCancel,
   dragging = false,
   dropTarget = false,
   draggable = true,
   layout = 'grid',
+  carousel = false,
 }: {
   note: PlainNote
   folderName?: string
   onOpen: () => void
-  onLongPress: () => void
-  onPin: () => void
+  onLongPress?: () => void
   onLayout?: () => void
-  onDragStart: () => void
-  onDrop: (x: number, y: number) => void
+  onDragStart?: () => void
+  onDrop?: (x: number, y: number) => void
+  onHover?: (x: number, y: number) => void
+  onCancel?: () => void
   dragging?: boolean
   dropTarget?: boolean
   draggable?: boolean
   layout?: 'grid' | 'list'
+  carousel?: boolean
 }) {
+  const press = usePaperPress()
   const colors = useHomeTheme()
+  const { fontScale } = useWindowDimensions()
+  const titleHeight = 42 * Math.max(1, fontScale)
   const dark = colors.background === '#000000'
   const fill = paperColor(note.accent, dark, colors.surfaceElevated)
   const handleLayout = useCallback(() => onLayout?.(), [onLayout])
   return (
       <View onLayout={handleLayout} style={[styles.paperCell, layout === 'list' && styles.paperCellList, dragging && styles.dragSource, dropTarget && { borderColor: colors.accent, borderWidth: 1.5 }]}>
-      <View pointerEvents="none" style={[styles.paperUnderlay, styles.paperUnderlayBack, { backgroundColor: dark ? '#171719' : '#DCD9D0', borderColor: dark ? '#3A3A3C' : '#D2CFC6' }]} />
-      <View pointerEvents="none" style={[styles.paperUnderlay, styles.paperUnderlayFront, { backgroundColor: dark ? '#1D1E20' : '#EBE7DC', borderColor: dark ? '#323336' : '#D9D5CC' }]} />
+      <View pointerEvents="none" style={[styles.paperUnderlay, styles.paperUnderlayBack, { backgroundColor: colors.surface, borderColor: colors.separator }]} />
+      <View pointerEvents="none" style={[styles.paperUnderlay, styles.paperUnderlayFront, { backgroundColor: colors.surfaceElevated, borderColor: colors.separator }]} />
+      <Animated.View style={press.style}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${note.title.trim() || 'Untitled'} note`}
         onPress={onOpen}
+        onPressIn={press.onPressIn}
+        onPressOut={press.onPressOut}
+        accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'Note actions' }] : undefined}
+        onAccessibilityAction={onLongPress}
         onLongPress={onLongPress}
         delayLongPress={330}
-        style={({ pressed }) => [styles.paper, layout === 'list' && styles.paperList, { backgroundColor: fill, borderColor: dark ? '#393A3D' : '#E2DED4' }, pressed && styles.paperPressed]}
+        style={({ pressed }) => [styles.paper, carousel && { height: 150 + titleHeight }, { backgroundColor: fill, borderColor: colors.separator }, pressed && styles.pressed]}
       >
         <View style={[styles.paperEdge, { backgroundColor: accentMaterial(note.accent, colors.separator) }]} />
-        <View pointerEvents="none" style={[styles.paperTopHighlight, { borderColor: dark ? '#FFFFFF12' : '#FFFFFFA6' }]} />
+        <View pointerEvents="none" style={[styles.paperTopHighlight, { borderColor: dark ? '#FFFFFF0D' : '#FFFFFF70' }]} />
         <View pointerEvents="none" style={styles.paperGrain}>
           {grainMarks.map((mark, index) => <View key={index} style={[styles.grainMark, { left: mark.left, top: mark.top, width: mark.width, backgroundColor: dark ? '#FFFFFF08' : '#554A3510' }]} />)}
         </View>
-        <View style={[styles.paperCopy, layout === 'list' && styles.paperCopyList]}>
-          <View style={styles.paperTitleRow}>
+        <View style={styles.paperCopy}>
+          <View style={[styles.paperTitleRow, carousel && { minHeight: titleHeight }]}>
             <Text numberOfLines={2} style={[styles.paperTitle, { color: colors.text }]}>{note.title.trim() || 'Untitled'}</Text>
             {note.pinned ? <AppIcon name={{ ios: 'pin.fill', android: 'push_pin', web: 'push_pin' }} size={15} color={colors.accent} /> : null}
             {note.deleted_at ? <AppIcon name={{ ios: 'trash', android: 'delete_outline', web: 'delete_outline' }} size={15} color={colors.muted} /> : null}
           </View>
-          <RichNotePreview content={note.content} compact />
-          <View style={styles.paperMeta}>
+          <View style={carousel && styles.carouselPreview}>
+            <RichNotePreview content={note.content} compact paperFill={fill} />
+          </View>
+          <View style={[styles.paperMeta, { paddingRight: (draggable && onDragStart && onDrop ? 34 : 0) }]}>
             <Text numberOfLines={1} style={[styles.metaText, { color: colors.secondary }]}>{modifiedLabel(note.deleted_at ?? note.updated_at)}</Text>
             {folderName ? (
               <View style={styles.folderMeta}>
@@ -141,13 +173,9 @@ export function NotePaperCard({
           </View>
         </View>
       </Pressable>
+      </Animated.View>
       <View style={styles.paperActions}>
-        {!note.deleted_at ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={note.pinned ? 'Unpin note' : 'Pin note'} onPress={onPin} hitSlop={8} style={[styles.smallAction, { backgroundColor: colors.surfaceElevated }]}>
-            <AppIcon name={{ ios: 'pin.fill', android: 'push_pin', web: 'push_pin' }} size={15} color={note.pinned ? colors.accent : colors.secondary} />
-          </Pressable>
-        ) : null}
-        {draggable ? <DragGrip accessibilityLabel={`Reorder ${note.title || 'note'}`} onDragStart={onDragStart} onDrop={onDrop} /> : null}
+        {draggable && onDragStart && onDrop ? <DragGrip accessibilityLabel={`Drag ${note.title || 'note'}`} onDragStart={onDragStart} onDrop={onDrop} onHover={onHover} onCancel={onCancel} /> : null}
       </View>
     </View>
   )
@@ -163,6 +191,8 @@ export function FolderTile({
   onDrop,
   dragging = false,
   receiving = false,
+  invalid = false,
+  onCancel,
   draggable = true,
 }: {
   folder: PlainFolder
@@ -174,26 +204,40 @@ export function FolderTile({
   onDrop: (x: number, y: number) => void
   dragging?: boolean
   receiving?: boolean
+  invalid?: boolean
+  onCancel?: () => void
   draggable?: boolean
 }) {
+  const press = usePaperPress()
+  const lift = useSharedValue(0)
+  useEffect(() => {
+    lift.value = withSpring(receiving ? -5 : 0, touchSpring)
+  }, [lift, receiving])
+  const backPaper = useAnimatedStyle(() => ({ transform: [{ rotate: '-8deg' }, { translateY: 2 + lift.value }] }))
+  const frontPaper = useAnimatedStyle(() => ({ transform: [{ rotate: '6deg' }, { translateY: 6 + lift.value * 0.7 }] }))
   const colors = useHomeTheme()
   const dark = colors.background === '#000000'
   const material = accentMaterial(folder.accent, colors.accent)
   const layout = useCallback(() => onLayout?.(), [onLayout])
   return (
-    <View onLayout={layout} style={[styles.folderTile, dragging && styles.dragSource, receiving && { backgroundColor: `${material}22` }]}>
+    <View onLayout={layout} style={[styles.folderTile, dragging && styles.dragSource, receiving && { backgroundColor: colors.accentSubtle }, invalid && { backgroundColor: colors.dangerSubtle }]}>
+      <Animated.View style={press.style}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${folder.name}, ${count} ${count === 1 ? 'note' : 'notes'}`}
         onPress={onOpen}
+        onPressIn={press.onPressIn}
+        onPressOut={press.onPressOut}
+        accessibilityActions={[{ name: 'longpress', label: 'Folder actions' }]}
+        onAccessibilityAction={onLongPress}
         onLongPress={onLongPress}
         delayLongPress={330}
-        style={({ pressed }) => [styles.folderPress, pressed && styles.folderPressed]}
+        style={({ pressed }) => [styles.folderPress, pressed && styles.pressed]}
       >
         <View style={styles.folderArt}>
           <View style={[styles.folderBack, { backgroundColor: dark ? `${material}B8` : `${material}B8` }]} />
-          <View style={[styles.folderPaper, styles.folderPaperBack, { backgroundColor: dark ? '#CFD0CC' : '#FFFDF6' }]} />
-          <View style={[styles.folderPaper, styles.folderPaperFront, { backgroundColor: dark ? '#E4E3DD' : '#FFFFFF' }]} />
+          <Animated.View style={[styles.folderPaper, backPaper, { backgroundColor: dark ? '#CFD0CC' : '#FFFDF6' }]} />
+          <Animated.View style={[styles.folderPaper, frontPaper, { backgroundColor: dark ? '#E4E3DD' : '#FFFFFF' }]} />
           <View style={[styles.folderCover, { backgroundColor: material, borderColor: dark ? `${material}88` : `${material}55` }]}>
             <View pointerEvents="none" style={[styles.folderGrain, { borderColor: dark ? '#FFFFFF18' : '#FFFFFF50' }]} />
             <View pointerEvents="none" style={[styles.folderGrainLower, { borderColor: dark ? '#00000020' : '#0000000A' }]} />
@@ -204,7 +248,8 @@ export function FolderTile({
           <Text style={[styles.folderCount, { color: colors.secondary }]}>{count} {count === 1 ? 'note' : 'notes'}</Text>
         </View>
       </Pressable>
-      {draggable ? <View style={styles.folderGrip}><DragGrip accessibilityLabel={`Reorder ${folder.name} folder`} onDragStart={onDragStart} onDrop={onDrop} /></View> : null}
+      </Animated.View>
+      {draggable ? <View style={styles.folderGrip}><DragGrip accessibilityLabel={`Reorder ${folder.name} folder`} onDragStart={onDragStart} onDrop={onDrop} onCancel={onCancel} /></View> : null}
     </View>
   )
 }
@@ -231,41 +276,35 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderCurve: 'continuous',
   },
-  paperUnderlayBack: { top: 5, bottom: -4, left: 5, right: 5 },
+  paperUnderlayBack: { top: 3, bottom: -3, left: 4, right: 4 },
   paperUnderlayFront: { top: 2, bottom: -2, left: 2, right: 2 },
   paper: {
-    minHeight: 146,
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 14,
     borderCurve: 'continuous',
-    boxShadow: '0px 5px 12px rgba(35, 30, 20, 0.12), 0px 1px 0px rgba(255, 255, 255, 0.65) inset',
+    boxShadow: '0px 2px 5px rgba(0, 0, 0, 0.10)',
   },
-  paperList: { minHeight: 112 },
-  paperPressed: { transform: [{ scale: 0.992 }], opacity: 0.94 },
-  paperEdge: { position: 'absolute', top: 0, left: 0, bottom: 0, width: 3, opacity: 0.62 },
+  pressed: { opacity: 0.93 },
+  paperEdge: { position: 'absolute', top: 0, left: 0, bottom: 0, width: 2, opacity: 0.36 },
   paperTopHighlight: { position: 'absolute', top: 1, left: 5, right: 5, height: 1, borderTopWidth: 1 },
-  paperCopy: { flex: 1, paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: 37, gap: spacing.xs },
-  paperCopyList: { paddingTop: spacing.sm, gap: spacing.xxs },
+  paperCopy: { flex: 1, paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xxs, gap: spacing.xs },
+  carouselPreview: { flex: 1, justifyContent: 'flex-start' },
   paperTitleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs },
   paperTitle: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2 },
-  paperMeta: { position: 'absolute', left: spacing.md, right: 72, bottom: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  paperMeta: { minHeight: 34, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xxs },
   folderMeta: { flexDirection: 'row', alignItems: 'center', gap: 3, flex: 1 },
   folderMetaText: { flex: 1 },
   metaText: { fontSize: 11, lineHeight: 15 },
   paperActions: { position: 'absolute', right: spacing.xs, bottom: spacing.xs, flexDirection: 'row', alignItems: 'center', gap: 2 },
-  smallAction: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderCurve: 'continuous', boxShadow: '0px 1px 3px rgba(20, 20, 20, 0.08)' },
-  grip: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderCurve: 'continuous' },
+  grip: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderCurve: 'continuous' },
   dragSource: { opacity: 0.55 },
   folderTile: { width: 154, minHeight: 124, borderRadius: 14, borderCurve: 'continuous', position: 'relative', padding: spacing.xs },
   folderGrip: { position: 'absolute', right: -2, bottom: 18 },
   folderPress: { alignItems: 'center', minHeight: 116, justifyContent: 'flex-end', paddingBottom: spacing.xs },
-  folderPressed: { transform: [{ translateY: 1 }, { scale: 0.99 }] },
   folderArt: { width: 98, height: 73, position: 'absolute', top: 3, left: 27 },
   folderBack: { position: 'absolute', top: 12, left: 2, right: 2, bottom: 3, borderRadius: 8, borderTopLeftRadius: 5, transform: [{ rotate: '-3deg' }], boxShadow: '0px 3px 6px rgba(25, 20, 10, 0.16)' },
   folderPaper: { position: 'absolute', width: 65, height: 40, top: 5, left: 16, borderRadius: 4, boxShadow: '0px 1px 4px rgba(20, 20, 20, 0.2)' },
-  folderPaperBack: { transform: [{ rotate: '-8deg' }, { translateY: 2 }] },
-  folderPaperFront: { transform: [{ rotate: '6deg' }, { translateY: 6 }] },
   folderCover: { position: 'absolute', top: 26, left: 1, right: 1, bottom: 2, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, transform: [{ perspective: 220 }, { rotateX: '-8deg' }], boxShadow: '0px 3px 5px rgba(25, 20, 10, 0.18), 0px 1px 0px rgba(255,255,255,0.3) inset' },
   folderGrain: { position: 'absolute', left: 8, right: 8, top: 9, height: 1, borderTopWidth: StyleSheet.hairlineWidth },
   folderGrainLower: { position: 'absolute', left: 15, right: 14, top: 22, height: 1, borderTopWidth: StyleSheet.hairlineWidth },

@@ -12,6 +12,7 @@ const TASK_ROW_DIVIDER_INSET = 44
 
 export type TaskRowProps = {
   task: TaskWithList
+  accessibilityDetail?: string
   category?: Pick<Category, 'id' | 'title' | 'color'> | null
   variant?: TaskRowVariant
   metadataAppearance?: 'default' | 'plain'
@@ -112,6 +113,7 @@ export function TaskMetadata({
 
 export function TaskRow({
   task,
+  accessibilityDetail,
   category,
   variant = 'compact',
   metadataAppearance = 'default',
@@ -135,6 +137,7 @@ export function TaskRow({
   const expanded = variant === 'expanded'
   const label = [
     task.title,
+    accessibilityDetail,
     task.list?.title,
     category?.title,
     deadlineLabel,
@@ -249,8 +252,8 @@ export function FocusMark() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-start' },
-  body: { flex: 1, minHeight: 52, justifyContent: 'center', gap: spacing.xs, paddingVertical: spacing.sm },
+  row: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'flex-start' },
+  body: { flex: 1, minWidth: 0, minHeight: 52, justifyContent: 'center', gap: spacing.xs, paddingVertical: spacing.sm },
   expandedBody: { minHeight: 74, paddingVertical: spacing.lg },
   metadataBlock: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
   metadataLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, maxWidth: '100%' },

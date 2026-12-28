@@ -239,7 +239,7 @@ function HomeSession({
   }, [source, replace])
 
   const loadDay = useCallback(async (date: string) => {
-    if (!source) throw new Error('Home is not connected.')
+    if (!source) throw new Error('Today is not connected.')
     return source.readForDay(date)
   }, [source])
 

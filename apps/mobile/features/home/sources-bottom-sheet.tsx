@@ -302,7 +302,7 @@ export function SourcesBottomSheet({
                   </Pressable>
                 </GlassSurface>
                 <AppText variant="footnote" tone="secondary">
-                  Stashing hides a task from Home. It stays in its original list.
+                  Stashing hides a task from Today. It stays in its original list.
                 </AppText>
               </ScrollView>
             </View>

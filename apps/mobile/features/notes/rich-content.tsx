@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ComponentRef } from 'react'
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { JSONContent } from '@tiptap/react'
 import { AppIcon } from '@/components/ui/primitives'
 import { useHomeTheme, spacing } from '@/features/home/theme'
@@ -44,6 +44,26 @@ function InlineContent({ node }: { node: JSONContent }) {
   return <>{(node.content ?? []).map((child, index) => inlineText(child, `${node.type ?? 'node'}.${index}`))}</>
 }
 
+function PreviewImage({ source, alt, compact }: { source: string; alt: string; compact: boolean }) {
+  const colors = useHomeTheme()
+  const [failed, setFailed] = useState(false)
+  // Embedded raster images are already available after the note is decrypted.
+  const embedded = /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(source)
+  if (!embedded || failed) {
+    return <Text style={[styles.previewCompact, { color: colors.secondary }]}>{alt || 'Image attachment'}</Text>
+  }
+  return (
+    <Image
+      source={{ uri: source }}
+      accessibilityLabel={alt || 'Image attachment'}
+      accessible
+      resizeMode="contain"
+      onError={() => setFailed(true)}
+      style={{ width: '100%', height: compact ? 74 : 160 }}
+    />
+  )
+}
+
 function PreviewNode({ node, index = 0, compact = false, depth = 0 }: {
   node: JSONContent
   index?: number
@@ -59,7 +79,15 @@ function PreviewNode({ node, index = 0, compact = false, depth = 0 }: {
   switch (node.type) {
     case 'text':
       return inlineText(node, `text.${index}`)
+    case 'hardBreak':
+      return '\n'
+    case 'image': {
+      const source = typeof node.attrs?.src === 'string' ? node.attrs.src : ''
+      const alt = typeof node.attrs?.alt === 'string' ? node.attrs.alt : ''
+      return <PreviewImage key={source} source={source} alt={alt} compact={compact} />
+    }
     case 'paragraph':
+      if (!children.length) return null
       return <Text style={[styles.previewText, { color: colors.secondary }, compact && styles.previewCompact]}>{children}</Text>
     case 'heading':
       return <Text style={[styles.previewText, styles.previewHeading, { color: colors.text }, node.attrs?.level === 1 && styles.previewH1, node.attrs?.level === 3 && styles.previewH3]}>{children}</Text>
@@ -67,7 +95,7 @@ function PreviewNode({ node, index = 0, compact = false, depth = 0 }: {
     case 'orderedList':
       return <View style={styles.previewList}>{(node.content ?? []).map((item, itemIndex) => (
         <View key={itemIndex} style={styles.previewListRow}>
-          <Text style={[styles.previewBullet, { color: colors.secondary }]}>{node.type === 'bulletList' ? '•' : `${itemIndex + 1}.`}</Text>
+          <Text style={[styles.previewBullet, { color: colors.secondary }]}>{node.type === 'bulletList' ? '•' : `${(Number(node.attrs?.start) || 1) + itemIndex}.`}</Text>
           <View style={styles.previewListContent}><PreviewNode node={item} index={itemIndex} compact={compact} depth={depth + 1} /></View>
         </View>
       ))}</View>
@@ -110,12 +138,30 @@ function PreviewNode({ node, index = 0, compact = false, depth = 0 }: {
   }
 }
 
-export function RichNotePreview({ content, compact = false }: { content: JSONContent; compact?: boolean }) {
-  const children = content.content ?? []
-  const limit = compact ? children.slice(0, 3) : children
-  return <View style={[styles.previewDocument, compact && styles.previewDocumentCompact]}>{limit.map((node, index) => (
-    <PreviewNode key={index} node={node} index={index} compact={compact} />
-  ))}</View>
+const compactPreviewHeight = 90
+
+export function RichNotePreview({ content, compact = false, paperFill }: {
+  content: JSONContent
+  compact?: boolean
+  paperFill?: string
+}) {
+  const [height, setHeight] = useState(0)
+  const children = (content.content ?? []).filter((node) => node.type !== 'paragraph' || node.content?.length)
+  if (!children.length) return null
+  const visible = compact ? children.slice(0, 12) : children
+  const overflowing = compact && (height > compactPreviewHeight || visible.length < children.length)
+  return (
+    <View style={compact && styles.previewDocumentCompact}>
+      <View style={styles.previewDocument} onLayout={compact ? ({ nativeEvent }) => setHeight(nativeEvent.layout.height) : undefined}>
+        {visible.map((node, index) => <PreviewNode key={index} node={node} index={index} compact={compact} />)}
+      </View>
+      {overflowing && paperFill ? (
+        <View pointerEvents="none" style={[styles.previewFade, {
+          experimental_backgroundImage: `linear-gradient(to bottom, ${paperFill}00, ${paperFill})`,
+        }]} />
+      ) : null}
+    </View>
+  )
 }
 
 function TextBlock({
@@ -144,7 +190,6 @@ function TextBlock({
   const colors = useHomeTheme()
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null)
   const value = getTextAtNode(node)
-  const key = pathKey(path)
   useEffect(() => {
     if (focused) inputRef.current?.focus()
   }, [focused])
@@ -323,7 +368,8 @@ export function RichNoteEditorContent({
 
 const styles = StyleSheet.create({
   previewDocument: { gap: 4 },
-  previewDocumentCompact: { maxHeight: 94, overflow: 'hidden' },
+  previewDocumentCompact: { maxHeight: compactPreviewHeight, overflow: 'hidden' },
+  previewFade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 22 },
   previewText: { fontSize: 14, lineHeight: 21 },
   previewCompact: { fontSize: 12, lineHeight: 17 },
   previewHeading: { fontWeight: '700', fontSize: 16, lineHeight: 21 },

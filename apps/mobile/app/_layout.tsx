@@ -89,7 +89,7 @@ function RootNavigator() {
               title: 'Settings',
               headerLargeTitleEnabled: true,
               headerShadowVisible: false,
-              headerBackTitle: 'Home',
+              headerBackTitle: 'Today',
             }}
           />
           <Stack.Screen

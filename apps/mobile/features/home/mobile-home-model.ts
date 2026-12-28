@@ -3,14 +3,38 @@ import {
   generateOccurrenceDateKeys,
   recurringSessionTimes,
 } from '../../../../src/lib/recurrence.ts'
-import { localTimeCandidates } from '../../../../src/lib/agenda.ts'
+import { localTimeCandidates, MINUTE } from '../../../../src/lib/agenda.ts'
 import { addCalendarDays, localDateKey } from '../../../../src/lib/today.ts'
 import {
   projectHomeTasks,
   projectHomeTimeline,
+  slotInGap,
   type TaskPlanning,
+  type TimelineGap,
+  type TimelineSegment,
 } from '../../../../src/lib/home-timeline.ts'
 import type { HomeSnapshot } from './model'
+
+/** Keep the original interval for the active gap so capture and the scrubber share its bounds. */
+export function remainingTimeline(segments: TimelineSegment[], now: number): TimelineSegment[] {
+  return segments.flatMap((segment): TimelineSegment[] => {
+    if (segment.kind === 'gap') return segment.end > now ? [segment] : []
+    const activities = segment.activities.filter((item) => item.end > now || item.start >= now)
+    if (!activities.length) return []
+    if (activities.length === segment.activities.length) return [segment]
+    return [{ ...segment, start: activities[0].start, activities }]
+  })
+}
+
+export function todayCaptureSlot(gap: TimelineGap, day: string, now: number | null) {
+  const current = now !== null && gap.start <= now && now < gap.end
+  const availableFrom = current ? now : gap.start
+  const morning = new Date(`${day}T09:00:00`).getTime()
+  const preferred = !current && gap.start <= morning && morning < gap.end ? morning : availableFrom
+  // Free intervals shorter than a scheduling block can still hold a short event or a task due time.
+  return slotInGap(gap, preferred) ?? slotInGap(gap, availableFrom) ??
+    (gap.end - availableFrom >= MINUTE ? { start: availableFrom, end: gap.end } : null)
+}
 
 function occurrenceForDay(task: TaskWithList, day: string, occurrences: TaskOccurrence[]) {
   const existing = occurrences.find((item) => item.task_id === task.id && item.occurrence_date === day)

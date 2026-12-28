@@ -31,6 +31,7 @@ import {
 } from '@planomy/lib/recurrence'
 import { addCalendarDays } from '@planomy/lib/today'
 import { isListColor } from '@planomy/lib/list-colors'
+import { normalizeCalendarPreferences } from '@planomy/lib/calendar-preferences'
 import type {
   HomeCommand,
   HomeDataSource,
@@ -279,7 +280,7 @@ export function createSupabaseHomeSource(
     const [tasksResult, listsResult, preferencesResult, eventsResult, selectionResult] = await Promise.all([
       client.from('tasks').select('*').eq('user_id', userId).order('position', { ascending: true }).order('created_at', { ascending: false }),
       client.from('lists').select('*').eq('user_id', userId).order('title', { ascending: true }),
-      client.from('user_preferences').select('excluded_home_list_ids, excluded_home_category_ids, included_home_category_ids, show_unsorted_on_home').eq('user_id', userId).maybeSingle(),
+      client.from('user_preferences').select('excluded_home_list_ids, excluded_home_category_ids, included_home_category_ids, show_unsorted_on_home, calendar_first_day, time_format').eq('user_id', userId).maybeSingle(),
       client.from('events').select('*').eq('user_id', userId),
       client.from('daily_task_selections').select('task_id, selected_date, focused').eq('user_id', userId)
         .gte('selected_date', addCalendarDays(day, -7)).lt('selected_date', addCalendarDays(day, 8)),
@@ -363,6 +364,10 @@ export function createSupabaseHomeSource(
       events,
       upcomingEvents: expandedEvents,
       preferences: homePreferences ?? defaultHomeSourcePreferences(),
+      calendarPreferences: normalizeCalendarPreferences({
+        firstDay: preferencesResult.data?.calendar_first_day,
+        timeFormat: preferencesResult.data?.time_format,
+      }),
     }
   }
 

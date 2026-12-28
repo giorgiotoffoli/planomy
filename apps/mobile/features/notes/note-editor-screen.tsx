@@ -19,7 +19,6 @@ import {
   flattenFolders,
   fullDateLabel,
   NOTE_ACCENTS,
-  type PlainFolder,
   type PlainNote,
   type PlainTag,
 } from '@planomy/lib/notes'
@@ -113,6 +112,8 @@ function ToolbarButton({
   )
 }
 
+const emptyDocument: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
+
 export default function NoteEditorScreen() {
   const { id = '', focus } = useLocalSearchParams<{ id?: string; focus?: string }>()
   const { notesSource } = useAuth()
@@ -123,14 +124,14 @@ export default function NoteEditorScreen() {
   const savePromise = useRef<Promise<boolean> | null>(null)
   const version = useRef(0)
   const savedVersion = useRef(0)
-  const draftRef = useRef<{ title: string; content: JSONContent }>({ title: '', content: { type: 'doc', content: [{ type: 'paragraph' }] } })
-  const documentRef = useRef<JSONContent>(draftRef.current.content)
+  const draftRef = useRef<{ title: string; content: JSONContent }>({ title: '', content: emptyDocument })
+  const documentRef = useRef<JSONContent>(emptyDocument)
   const undoStack = useRef<JSONContent[]>([])
   const redoStack = useRef<JSONContent[]>([])
   const [note, setNote] = useState<PlainNote | null>(null)
   const [workspace, setWorkspace] = useState<NativeNotesWorkspace>({ notes: [], folders: [], tags: [], tagLinks: [] })
   const [title, setTitle] = useState('')
-  const [content, setContent] = useState<JSONContent>(draftRef.current.content)
+  const [content, setContent] = useState<JSONContent>(emptyDocument)
   const [focusedPath, setFocusedPath] = useState<string | null>(null)
   const [activePath, setActivePath] = useState<NodePath | null>([0])
   const activePathRef = useRef<NodePath | null>([0])
@@ -143,7 +144,7 @@ export default function NoteEditorScreen() {
   const [notice, setNotice] = useState('')
   const [linkValue, setLinkValue] = useState('')
   const [tagValue, setTagValue] = useState('')
-  const [historyTick, setHistoryTick] = useState(0)
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false })
 
   const loadNote = useCallback(async () => {
     if (!notesSource || !id) {
@@ -234,7 +235,7 @@ export default function NoteEditorScreen() {
   const folderMap = useMemo(() => new Map(workspace.folders.map((folder) => [folder.id, folder])), [workspace.folders])
   const attachedTagIds = useMemo(() => workspace.tagLinks.filter((link) => link.note_id === id).map((link) => link.tag_id), [id, workspace.tagLinks])
   const attachedTags = useMemo(() => workspace.tags.filter((tag) => attachedTagIds.includes(tag.id)), [attachedTagIds, workspace.tags])
-  const activeMarks = useMemo(() => activePath ? getActiveMarks(content, activePath, selection) : new Set<TextMarkName>(), [activePath, content, historyTick, selection])
+  const activeMarks = useMemo(() => activePath ? getActiveMarks(content, activePath, selection) : new Set<TextMarkName>(), [activePath, content, selection])
   const activeNode = activePath ? getNodeAtPath(content, activePath) : null
   const activeAncestorTypes = activePath
     ? activePath.map((_, index) => getNodeAtPath(content, activePath.slice(0, index + 1))?.type).filter((type): type is string => Boolean(type))
@@ -263,7 +264,7 @@ export default function NoteEditorScreen() {
     documentRef.current = next
     setContent(next)
     draftRef.current = { ...draftRef.current, content: next }
-    setHistoryTick((value) => value + 1)
+    setHistory({ canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0 })
     scheduleSave()
   }
 
@@ -631,8 +632,8 @@ export default function NoteEditorScreen() {
 
                 <View style={[styles.toolRail, { borderColor: colors.separator, backgroundColor: colors.background === '#000000' ? '#141517AA' : '#FFFFFFB8' }]}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRailContent} keyboardShouldPersistTaps="always">
-                    <ToolbarButton label="Undo" icon={{ ios: 'arrow.uturn.backward', android: 'undo', web: 'undo' }} disabled={undoStack.current.length === 0 || isReadOnly} onPress={undo} />
-                    <ToolbarButton label="Redo" icon={{ ios: 'arrow.uturn.forward', android: 'redo', web: 'redo' }} disabled={redoStack.current.length === 0 || isReadOnly} onPress={redo} />
+                    <ToolbarButton label="Undo" icon={{ ios: 'arrow.uturn.backward', android: 'undo', web: 'undo' }} disabled={!history.canUndo || isReadOnly} onPress={undo} />
+                    <ToolbarButton label="Redo" icon={{ ios: 'arrow.uturn.forward', android: 'redo', web: 'redo' }} disabled={!history.canRedo || isReadOnly} onPress={redo} />
                     <View style={[styles.toolSeparator, { backgroundColor: colors.separator }]} />
                     <ToolbarButton label="Heading 1" icon={{ ios: 'textformat.size.larger', android: 'format_size', web: 'format_size' }} active={activeNode?.type === 'heading' && activeNode.attrs?.level === 1} disabled={isReadOnly || !activePath} onPress={() => formatBlock('heading-1')} />
                     <ToolbarButton label="Heading 2" icon={{ ios: 'textformat.size', android: 'format_size', web: 'format_size' }} active={activeNode?.type === 'heading' && activeNode.attrs?.level === 2} disabled={isReadOnly || !activePath} onPress={() => formatBlock('heading-2')} />
@@ -691,7 +692,7 @@ export default function NoteEditorScreen() {
             ) : (
               <>
                 {renderSheetAction(note.pinned ? 'Unpin note' : 'Pin note', { ios: 'pin.fill', android: 'push_pin', web: 'push_pin' }, () => void changeNoteMetadata({ pinned: !note.pinned }))}
-                {renderSheetAction('Duplicate note', { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }, () => void duplicateNote())}
+                <EditorAction title="Duplicate note" icon={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }} onPress={duplicateNote} />
                 {renderSheetAction('Move to folder', { ios: 'folder', android: 'folder_open', web: 'folder_open' }, () => setSheet('move'))}
                 {renderSheetAction('Paper color', { ios: 'paintpalette', android: 'palette', web: 'palette' }, () => setSheet('color'))}
                 {renderSheetAction('Move to Recently Deleted', { ios: 'trash', android: 'delete_outline', web: 'delete_outline' }, () => setSheet('confirm'), true)}
