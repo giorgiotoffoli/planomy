@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { CalendarDays, Clock3, FolderOpen, Home, MapPin, NotebookPen, Palette, Repeat, Tag, Type } from 'lucide-react'
+import { CalendarDays, Clock3, FolderOpen, MapPin, NotebookPen, Palette, Repeat, Sun, Tag, Type } from 'lucide-react'
 import type { CalendarEventWithList, Category, List, RecurrenceRule, RecurrenceWeekdayTime } from '@/types'
 import type { ListColor } from '@/lib/list-colors'
 import { Button } from '@/components/ui/button'
@@ -583,7 +583,7 @@ export default function EventForm({
             <div className="space-y-2"><span className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Palette className="size-4" aria-hidden="true" />Color</span><ItemColorPicker value={color} listColor={inheritedColor} automaticLabel="Automatic" disabled={disabled} onChange={setColor} /></div>
             <div className="space-y-2 sm:col-span-2"><label htmlFor="event-location" className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><MapPin className="size-4" aria-hidden="true" />Location</label><Input id="event-location" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Add a location" disabled={disabled} /></div>
           </div>
-          <div className="rounded-xl border border-border/60 bg-muted/20 p-3"><label className="flex items-start gap-3 text-sm"><Checkbox checked={showInUpcoming} onCheckedChange={(checked) => setShowInUpcoming(checked === true)} disabled={disabled} /><span className="min-w-0"><span className="flex items-center gap-2 font-medium"><Home className="size-4 text-muted-foreground" aria-hidden="true" />Show in Home Upcoming</span><span className="mt-0.5 block text-xs text-muted-foreground">Keep this event eligible for Home&apos;s Upcoming section. It will remain on the Calendar.</span></span></label></div>
+          <div className="rounded-xl border border-border/60 bg-muted/20 p-3"><label className="flex items-start gap-3 text-sm"><Checkbox checked={showInUpcoming} onCheckedChange={(checked) => setShowInUpcoming(checked === true)} disabled={disabled} /><span className="min-w-0"><span className="flex items-center gap-2 font-medium"><Sun className="size-4 text-muted-foreground" aria-hidden="true" />Show in Today’s Upcoming</span><span className="mt-0.5 block text-xs text-muted-foreground">Keep this event in Today’s Upcoming section. It will remain on the Calendar.</span></span></label></div>
           <div className="space-y-2"><label htmlFor="event-description" className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><NotebookPen className="size-4" aria-hidden="true" />Description</label><Textarea id="event-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add details…" className="min-h-20 resize-none" disabled={disabled} /></div>
           {(localError || error) ? <p role="alert" className="text-sm text-destructive">{localError || error}</p> : null}
         </div>

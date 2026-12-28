@@ -9,7 +9,7 @@ type SupabaseError = { code?: string; message: string }
 function focusError(error: SupabaseError) {
   if (error.message.includes('set_task_focus') || error.code === 'PGRST202') {
     return new Error(
-      'Home focus is not configured in this Supabase project. Apply the latest database migration first.',
+      'Today focus is not configured in this Supabase project. Apply the latest database migration first.',
     )
   }
 

@@ -522,7 +522,7 @@ export default function DeadlinesPlanner({
         headerTitle="Deadlines"
         taskCount={taskCount}
       />
-      <main className="min-h-0 flex-1 overflow-y-auto bg-background px-3 py-5 sm:px-5 sm:py-6 lg:px-6">
+      <main className="min-h-0 flex-1 overflow-y-auto bg-background px-3 py-5 sm:px-5 sm:py-6 md:pb-(--workspace-dock-clearance) lg:px-6">
         <div className="mx-auto w-full max-w-5xl">
           <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
@@ -566,11 +566,11 @@ export default function DeadlinesPlanner({
               </h2>
               <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500 dark:text-muted-foreground">
                 You&apos;re clear for now. Tasks without deadlines will still
-                stay visible on Home.
+                stay visible on Today.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-2">
                 <Button asChild className="rounded-xl bg-primary hover:bg-primary/90">
-                  <Link href="/home">Go to Home</Link>
+                  <Link href="/home">Go to Today</Link>
                 </Button>
                 <CreateTaskDialog
                   creationView={{ type: 'deadlines' }}

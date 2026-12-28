@@ -159,7 +159,7 @@ export function TaskEditDropdown({
                 onSelect={() => handleOnStash(task.id, !task.stashed)}
               >
                 {task.stashed ? <PackageOpen /> : <Package />}
-                {task.stashed ? 'Return to Home' : 'Stash'}
+                {task.stashed ? 'Return to Today' : 'Stash'}
               </DropdownMenuItem>
           )}
 

@@ -17,7 +17,7 @@ type CreateTaskActionProps = {
 }
 
 /**
- * Shared Add task trigger used by both the full Home toolbar and its compact
+ * Shared Add task trigger used by both the full Today toolbar and its compact
  * collapsed header. The dialog and create behavior stay in one place.
  */
 export default function CreateTaskAction({

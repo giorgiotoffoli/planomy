@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarDays, Home, Inbox, Layers3, NotebookPen, User } from 'lucide-react'
+import { Calendar, Feather, Inbox, ListChecks, Sun, User } from 'lucide-react'
 import { motion, useReducedMotion, useSpring, useTransform, useVelocity, type MotionStyle, type MotionValue } from 'motion/react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
@@ -15,9 +15,9 @@ import SearchModal from './search-modal'
 import styles from './workspace-dock.module.css'
 
 const destinations = [
-  { label: 'Today', href: '/home', Icon: Home },
-  { label: 'Calendar', href: '/calendar', Icon: CalendarDays },
-  { label: 'Notes', href: '/notes', Icon: NotebookPen },
+  { label: 'Today', href: '/home', Icon: Sun },
+  { label: 'Calendar', href: '/calendar', Icon: Calendar },
+  { label: 'Notes', href: '/notes', Icon: Feather },
 ] as const
 
 const spring = { stiffness: 360, damping: 33, mass: 0.85 }
@@ -93,6 +93,7 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
           <Selection index={selected} />
           {destinations.map(({ label, href, Icon }, index) => (
             <Link key={href} href={href} prefetch className={styles.item}
+              aria-label={label}
               aria-current={current === index ? 'page' : undefined}
               aria-keyshortcuts={`Meta+${index + 1} Control+${index + 1}`}
               data-active={selected === index}
@@ -111,8 +112,9 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
           <Popover open={listsOpen} onOpenChange={(open) => setListsOpenedAt(open ? pathname : null)}>
             <PopoverTrigger asChild>
               <button type="button" className={styles.item} data-active={selected === 3}
+                aria-label="Lists"
                 aria-current={current === 3 ? 'location' : undefined} aria-keyshortcuts="Meta+4 Control+4">
-                <span className={styles.icon}><Layers3 aria-hidden="true" /></span>
+                <span className={styles.icon}><ListChecks aria-hidden="true" /></span>
                 <span>Lists</span>
               </button>
             </PopoverTrigger>
@@ -120,7 +122,7 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
               className="max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto rounded-2xl p-2.5">
               <Link href="/lists" onNavigate={closeLists} aria-current={pathname === '/lists' ? 'page' : undefined}
                 className="mb-1 flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm font-semibold hover:bg-surface-hover aria-[current=page]:bg-accent">
-                <Layers3 className="size-4 text-primary" aria-hidden="true" /> All lists
+                <ListChecks className="size-4 text-primary" aria-hidden="true" /> All lists
               </Link>
               <div className="mx-2 mb-1 border-t border-border-subtle" />
               <Link href="/inbox" onNavigate={closeLists} aria-current={pathname === '/inbox' ? 'page' : undefined}
@@ -135,7 +137,7 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
         </div>
         <div className={styles.account}>
           <ProfileButton onSearch={() => setSearchOpen(true)} trigger={
-            <button type="button" className={styles.item}>
+            <button type="button" className={styles.item} aria-label="Account">
               <span className={styles.avatar}><User aria-hidden="true" /></span>
               <span>Account</span>
             </button>

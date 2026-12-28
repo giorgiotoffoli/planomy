@@ -1,18 +1,18 @@
 .dock {
   --glass-edge: color-mix(in oklab, var(--foreground) 13%, transparent);
   --glass-shine: color-mix(in oklab, white 58%, transparent);
-  --dock-item-width: clamp(3.95rem, 7vw, 5rem);
+  --dock-item-width: clamp(3.65rem, 5.5vw, 4.5rem);
   position: fixed;
   z-index: 30;
   inset-inline-start: 50%;
-  bottom: max(0.875rem, env(safe-area-inset-bottom));
+  bottom: max(1.375rem, calc(env(safe-area-inset-bottom) + 0.5rem));
   translate: -50% 0;
   display: none;
   align-items: center;
-  padding: 0.3rem;
+  padding: 0.25rem;
   border: 1px solid var(--glass-edge);
   border-radius: 999px;
-  background: var(--surface-elevated);
+  background: transparent;
   box-shadow: inset 0 1px var(--glass-shine), 0 5px 16px -6px #0003, 0 17px 34px -13px #0004;
 }
 
@@ -22,7 +22,6 @@
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .dock {
-    background: color-mix(in oklab, var(--surface-elevated) 83%, transparent);
     -webkit-backdrop-filter: blur(22px) saturate(135%);
     backdrop-filter: blur(22px) saturate(135%);
   }
@@ -49,7 +48,7 @@
 .item {
   position: relative;
   display: flex;
-  min-height: 3.35rem;
+  min-height: 3.1rem;
   min-width: 0;
   flex-direction: column;
   align-items: center;
