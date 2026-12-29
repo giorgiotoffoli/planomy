@@ -37,19 +37,9 @@
   scroll-padding-block: 24px;
 }
 .timelineScroll[data-empty] {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-block-size: 0;
   max-height: none;
   overflow: visible;
   padding-block-end: 0;
-}
-.timelineScroll[data-empty] > .timeline {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-block-size: 0;
 }
 .timelineScroll:not([data-empty])::before,
 .timelineScroll:not([data-empty])::after {
@@ -159,17 +149,7 @@
   background: #fff;
   box-shadow: 0 0 0 2px var(--background), 0 0 0 4px color-mix(in oklab, var(--foreground) 18%, transparent);
 }
-.track[data-empty] {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-block-size: 0;
-  padding-block: 1rem;
-}
-.track[data-empty] > .segment {
-  flex: 1;
-  align-items: stretch;
-}
+.track[data-empty] { padding-block: 1rem; }
 .track[data-empty] .rail {
   inset-block: 1rem;
   animation: scrubber-appear 520ms ease-out both;
