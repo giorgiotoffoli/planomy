@@ -1,12 +1,12 @@
 'use client'
 
 import { useDndContext, useDraggable, useDroppable } from '@dnd-kit/core'
-import { ArrowDownToLine, GripVertical, MapPin, Plus, Repeat } from 'lucide-react'
+import { ArrowDownToLine, GripVertical, MapPin, Plus, Repeat, Sprout } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import CalendarItemContent from '@/components/calendar/calendar-item-content'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { MINUTE, SLOT_MINUTES } from '@/lib/agenda'
+import { dayBounds, MINUTE, SLOT_MINUTES } from '@/lib/agenda'
 import { projectCalendarItems } from '@/lib/calendar-items'
 import { formatTime, type TimeFormat } from '@/lib/calendar-preferences'
 import { slotInGap, timelineActivityHeight, timelineGapHeight, timelinePosition, type projectHomeTimeline, type TimelineActivity, type TimelineGap } from '@/lib/home-timeline'
@@ -31,6 +31,14 @@ function durationLabel(ms: number) {
   const hours = Math.floor(minutes / 60)
   const remainder = minutes % 60
   return [hours ? hours + ' hr' : '', remainder ? remainder + ' min' : ''].filter(Boolean).join(' ')
+}
+
+function dateHeading(day: string, now: number | null, hasAllDay: boolean) {
+  if (now !== null) return hasAllDay ? 'No timed activities today' : 'Nothing scheduled today'
+  const label = new Intl.DateTimeFormat(undefined, {
+    weekday: 'long', month: 'long', day: 'numeric',
+  }).format(new Date(day + 'T12:00:00'))
+  return hasAllDay ? `No timed activities on ${label}` : `Nothing scheduled for ${label}`
 }
 
 function Gap({ gap, now, pastDay, emptyTitle, timeFormat, onCapture }: {
@@ -58,20 +66,17 @@ function Gap({ gap, now, pastDay, emptyTitle, timeFormat, onCapture }: {
     disabled: !slot,
   })
   const range = formatTime(gap.start, timeFormat) + ' – ' + formatTime(gap.end, timeFormat)
-  const label = emptyTitle ? 'Schedule something' : durationLabel(gap.end - availableFrom) + ' free'
+  const label = durationLabel(gap.end - availableFrom) + ' free'
   const phase = pastDay || (now !== null && now >= gap.end) ? 'past' : isCurrent ? 'current' : undefined
 
   return (
     <div ref={setNodeRef} className={styles.gap} data-empty={Boolean(emptyTitle) || undefined} data-drop-ready={Boolean(draggingTask && slot)}
       data-over={isOver} data-phase={phase}
       style={{ '--gap-height': timelineGapHeight(gap.end - gap.start) + 'px' } as CSSProperties}>
-      {emptyTitle && <div className={styles.emptyIntro}>
-        <h2>{emptyTitle}</h2>
-        <p>Drag a task here to give it a time.</p>
-      </div>}
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className={styles.gapAction} data-current-target={isCurrent || undefined}
+            aria-hidden={Boolean(emptyTitle) || undefined} tabIndex={emptyTitle ? -1 : undefined}
             aria-label={emptyTitle ? undefined : label + '. Add to the free interval at ' + formatTime(capture.start, timeFormat)}
             onClick={() => onCapture(capture)}>
             <span>{label}</span>
@@ -205,8 +210,9 @@ export function TimelineOverview({ timeline, now, timeFormat, onEvent }: {
   )
 }
 
-export function DailyTimeline({ timeline, now, pastDay, timeFormat, onCapture, onEvent, onComplete, onEdit, onAnytime, isBusy }: {
+export function DailyTimeline({ timeline, day, now, pastDay, timeFormat, onCapture, onEvent, onComplete, onEdit, onAnytime, isBusy }: {
   timeline: Timeline
+  day: string
   now: number | null
   pastDay: boolean
   timeFormat: TimeFormat
@@ -221,9 +227,16 @@ export function DailyTimeline({ timeline, now, pastDay, timeFormat, onCapture, o
   const markerRef = useRef<HTMLButtonElement>(null)
   const hasPositioned = useRef(false)
   const [geometry, setGeometry] = useState<{ stops: string; segments: Array<{ top: number; height: number }> }>()
+  const { active } = useDndContext()
   const { activities, allDay, segments } = timeline
   const empty = activities.length === 0
-  const emptyTitle = allDay.length ? 'No timed activities' : now !== null ? 'Nothing scheduled today' : 'Nothing scheduled'
+  const dragging = active?.data.current?.kind === 'task' || active?.data.current?.kind === 'timeline-session'
+  const emptyTitle = dateHeading(day, now, allDay.length > 0)
+  const emptyGap = segments.find((segment): segment is TimelineGap => segment.kind === 'gap')
+  const bounds = dayBounds(day)
+  const emptyTarget = emptyGap ?? { kind: 'gap' as const, ...bounds }
+  const availableFrom = now !== null && now >= emptyTarget.start && now < emptyTarget.end ? now : emptyTarget.start
+  const emptyCapture = slotInGap(emptyTarget, availableFrom) ?? { start: availableFrom, end: emptyTarget.end }
 
   useEffect(() => {
     const track = trackRef.current
@@ -276,9 +289,11 @@ export function DailyTimeline({ timeline, now, pastDay, timeFormat, onCapture, o
   return (
     <TooltipProvider delayDuration={350}>
       <div className={styles.timeline}>
-        <div ref={trackRef} className={styles.track} data-empty={empty || undefined} role="group" aria-label="Timed schedule">
-          <div className={styles.rail} aria-hidden="true" style={empty && markerTop !== undefined && geometry?.segments[0]?.height
-            ? {
+        <div ref={trackRef} className={styles.track} data-empty={empty || undefined} data-dragging={dragging || undefined}
+          role="group" aria-label="Timed schedule">
+          <div className={styles.rail} aria-hidden="true" style={now === null
+            ? { background: 'var(--border-subtle)' }
+            : empty && markerTop !== undefined && geometry?.segments[0]?.height ? {
               '--now-stop': Math.max(0, Math.min(100, (markerTop - geometry.segments[0].top) / geometry.segments[0].height * 100)) + '%',
               background: 'linear-gradient(to bottom, transparent 0%, color-mix(in oklab, var(--list-color-teal) 18%, transparent) clamp(0%, calc(var(--now-stop) - 18%), 100%), var(--list-color-teal) var(--now-stop), color-mix(in oklab, var(--list-color-teal) 18%, transparent) clamp(0%, calc(var(--now-stop) + 18%), 100%), transparent 100%)',
             } as CSSProperties
@@ -299,7 +314,8 @@ export function DailyTimeline({ timeline, now, pastDay, timeFormat, onCapture, o
           {segments.map((segment, index) => {
             const key = segment.kind + ':' + segment.start + ':' + index
             if (segment.kind === 'gap') return (
-              <div key={key} data-segment className={styles.segment}>
+              <div key={key} data-segment className={styles.segment}
+                style={{ '--gap-grow': timelineGapHeight(segment.end - segment.start) } as CSSProperties}>
                 <div aria-hidden="true" />
                 <Gap gap={segment} now={now} pastDay={pastDay} emptyTitle={empty ? emptyTitle : undefined} timeFormat={timeFormat} onCapture={onCapture} />
               </div>
@@ -338,6 +354,14 @@ export function DailyTimeline({ timeline, now, pastDay, timeFormat, onCapture, o
               </div>
             )
           })}
+          <div className={styles.emptyState} aria-hidden={!empty}>
+            <Sprout className={styles.emptySprout} aria-hidden="true" />
+            <h2>{emptyTitle}</h2>
+            <Button type="button" variant="ghost" size="sm" className={styles.emptyAction}
+              disabled={!empty} onClick={() => onCapture(emptyCapture)}>
+              Schedule something <Plus aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       </div>
     </TooltipProvider>

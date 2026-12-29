@@ -364,7 +364,7 @@ export default function HomePlanner() {
                   <div key={day + ':' + positionRequest} className={styles.timelineScroll} data-timeline-scroll
                     data-empty={!timeline.activities.length || undefined} tabIndex={timeline.activities.length ? 0 : undefined}
                     role="region" aria-label={timeline.activities.length ? "Scroll the day's schedule" : "Day's schedule"}>
-                    <DailyTimeline timeline={timeline} now={viewingToday ? clock : null} pastDay={day < today} timeFormat={timeFormat}
+                    <DailyTimeline timeline={timeline} day={day} now={viewingToday ? clock : null} pastDay={day < today} timeFormat={timeFormat}
                       onEvent={event => setEditingEvent({ event })}
                       onCapture={slot => setCapture({ day, slot })}
                       onEdit={block => setEditingTask({ entry: { task: block.task, occurrence: block.occurrence ?? undefined }, block })}

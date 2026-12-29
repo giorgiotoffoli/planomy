@@ -39,7 +39,6 @@
 .timelineScroll[data-empty] {
   max-height: none;
   overflow: visible;
-  padding-block-end: 0;
 }
 .timelineScroll:not([data-empty])::before,
 .timelineScroll:not([data-empty])::after {
@@ -94,11 +93,6 @@
 .timeline {
   --time-column: 3.5rem;
   --timeline-gutter: 1.125rem;
-  animation: enter 180ms ease-out;
-}
-@keyframes enter {
-  from { opacity: 0.45; transform: translateY(3px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 .summary {
   display: flex;
@@ -157,16 +151,6 @@
 .track[data-empty] .rail {
   background-color: color-mix(in oklab, var(--list-color-teal) 24%, transparent);
 }
-.track[data-empty] .rail::before,
-.track[data-empty] .rail::after {
-  position: absolute;
-  inset-inline: -3px;
-  height: 1px;
-  content: '';
-  background: inherit;
-}
-.track[data-empty] .rail::before { top: 0; }
-.track[data-empty] .rail::after { bottom: 0; }
 @keyframes scrubber-appear {
   from { opacity: 0; }
   to { opacity: 0.95; }
@@ -275,7 +259,7 @@
   min-height: var(--gap-height, 20px);
   padding-inline: 0.5rem;
   color: var(--muted-foreground);
-  transition: min-height 170ms ease;
+  transition: min-height 170ms ease, background-color 160ms ease, opacity 180ms ease, translate 180ms ease;
 }
 .gap[data-phase="past"] { color: color-mix(in oklab, var(--muted-foreground) 79%, var(--background)); }
 .gap[data-phase="current"] .gapAction { font-weight: 570; }
@@ -290,6 +274,7 @@
   line-height: 1.1rem;
   border-radius: 4px;
   cursor: pointer;
+  transition: opacity 180ms ease, translate 180ms ease, visibility 0s linear 180ms;
 }
 .gapAction::after { position: absolute; content: ''; inset: -3px -8px; }
 .gapAction:hover, .gapAction:focus-visible { color: var(--foreground); }
@@ -305,60 +290,90 @@
   border-radius: 2px;
   background: color-mix(in oklab, var(--primary) 60%, transparent);
 }
-.gap[data-over="true"] { min-height: max(38px, var(--gap-height)); color: var(--primary); }
+.gap[data-over="true"] {
+  min-height: max(38px, var(--gap-height));
+  color: var(--primary);
+  background-color: color-mix(in oklab, var(--primary) 4%, transparent);
+}
 .gap[data-empty] {
-  min-block-size: clamp(11.5rem, 24dvh, 14rem);
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  gap: 1rem;
-  padding: 1.25rem clamp(0.875rem, 2.5cqw, 1.75rem);
-  border-block: 1px solid var(--border-subtle);
-  background: color-mix(in oklab, var(--foreground) 2%, var(--background));
-  animation: empty-arrive 380ms ease-out both;
+  gap: 0.625rem;
+  padding: 1.25rem 0.875rem;
 }
-@keyframes empty-arrive {
-  from { opacity: 0; translate: 0 4px; }
-  to { opacity: 1; translate: 0 0; }
+.emptyState {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  inset-inline: calc(var(--time-column) + var(--timeline-gutter)) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 4px;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 180ms ease, translate 180ms ease, visibility 0s linear 180ms;
 }
-.emptyIntro h2 {
+.track[data-empty] .emptyState {
+  opacity: 1;
+  visibility: visible;
+  translate: 0 0;
+  transition-delay: 0s;
+}
+.emptySprout {
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--muted-foreground);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.emptyState h2 {
+  max-inline-size: 28rem;
   color: var(--foreground);
   font-size: clamp(1.125rem, 2.2cqw, 1.375rem);
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.25;
+  text-wrap: balance;
 }
-.emptyIntro p {
+.emptyAction {
   margin-block-start: 0.25rem;
   color: var(--muted-foreground);
-  font-size: 0.875rem;
-}
-.gap[data-empty] .gapAction {
-  min-block-size: 2.25rem;
-  padding-inline: 0.625rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--background);
-  color: var(--foreground);
   font-size: 0.8125rem;
-  white-space: normal;
-  text-align: start;
+  font-weight: 500;
+  pointer-events: auto;
 }
-.gap[data-empty] .gapAction svg { order: -1; }
-.gap[data-empty] .gapAction:hover { background: var(--surface-hover); }
-.gap[data-empty] .gapAction:hover span { text-decoration: none; }
-.gap[data-empty] .gapAction:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+.track[data-empty][data-dragging] .emptyAction { pointer-events: none; }
+.gap[data-empty] .gapAction {
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 3px;
+  pointer-events: none;
 }
 .gap[data-empty][data-over="true"] {
-  border-color: var(--border-strong);
-  background: var(--surface-active);
+  background-color: color-mix(in oklab, var(--primary) 5%, transparent);
+}
+.gap[data-empty] .dropPreview {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 1rem;
+  inset-block-end: 0.75rem;
 }
 @media (prefers-reduced-motion: reduce) {
-  .track[data-empty] .rail,
-  .gap[data-empty] {
+  .track[data-empty] .rail {
     animation: none;
+  }
+  .gap,
+  .emptyState,
+  .emptyAction,
+  .nowMarker {
+    transition: none;
   }
 }
 .dropPreview {
@@ -391,10 +406,32 @@
   .timeline { --time-column: 4.125rem; --timeline-gutter: 1.625rem; }
 }
 @container (min-width: 51rem) {
-  .workspace { height: 100%; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); gap: clamp(1.75rem, 3.2cqw, 3.5rem); padding-bottom: 0; }
-  .primary, .essentials { min-height: 0; }
-  .timelineScroll { overflow: auto; scrollbar-width: thin; padding-bottom: 2rem; }
-  .timelineScroll { max-height: none; scrollbar-gutter: stable; padding-inline-end: 0.4rem; }
+  .workspace { min-height: 100%; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); gap: clamp(1.75rem, 3.2cqw, 3.5rem); padding-bottom: 0; }
+  .essentials { min-height: 0; }
+  .timelineScroll {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    min-block-size: 0;
+    max-height: none;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    padding: 0 0.4rem 2rem 0;
+  }
+  .timelineScroll[data-empty] { overflow: auto; }
+  .timelineScroll > .timeline,
+  .timelineScroll > .timeline > .track {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+  .timelineScroll > .timeline > .track > .segment {
+    flex-grow: var(--gap-grow, 0);
+    flex-shrink: 0;
+    align-items: stretch;
+  }
+  .timelineScroll > .timeline > .track > .busySegment { flex: none; }
   .essentials { overflow: visible; padding-inline: 0.25rem; }
   .essentialsTasks { flex: 1; min-block-size: 0; overflow: auto; scrollbar-width: thin; padding-block-end: 2rem; }
   .anytimeJump { display: none; }
