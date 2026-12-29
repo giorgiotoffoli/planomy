@@ -361,7 +361,9 @@ export default function HomePlanner() {
                 <>
                   <TimelineOverview timeline={timeline} now={viewingToday ? clock : null} timeFormat={timeFormat}
                     onEvent={event => setEditingEvent({ event })} />
-                  <div key={day + ':' + positionRequest} className={styles.timelineScroll} data-timeline-scroll tabIndex={0} role="region" aria-label="Scroll the day's schedule">
+                  <div key={day + ':' + positionRequest} className={styles.timelineScroll} data-timeline-scroll
+                    data-empty={!timeline.activities.length || undefined} tabIndex={timeline.activities.length ? 0 : undefined}
+                    role="region" aria-label={timeline.activities.length ? "Scroll the day's schedule" : "Day's schedule"}>
                     <DailyTimeline timeline={timeline} now={viewingToday ? clock : null} pastDay={day < today} timeFormat={timeFormat}
                       onEvent={event => setEditingEvent({ event })}
                       onCapture={slot => setCapture({ day, slot })}
@@ -377,42 +379,44 @@ export default function HomePlanner() {
             </section>
 
             <aside aria-label="Daily essentials" className={styles.essentials}>
-              <AnytimeDropTarget>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <h2 id="home-anytime-heading" className="text-base font-semibold">{anytimeLabel}</h2>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Add an Anytime task"
-                    onClick={() => setCapture({ day })}><Plus aria-hidden="true" /></Button>
-                </div>
-                {sections && (anytime.length
-                  ? <ul id="home-anytime-tasks" className={styles.taskRows}>{visibleAnytime.map(entry => renderTask(entry, 'anytime'))}</ul>
-                  : <p className="text-sm text-muted-foreground">No anytime tasks.</p>)}
-                {anytime.length > 5 && <Button type="button" size="sm" variant="ghost" aria-expanded={expandedAnytime}
-                  aria-controls="home-anytime-tasks" onClick={() => setExpandedAnytimeDay(expandedAnytime ? null : day)}>
-                  {expandedAnytime ? 'Show fewer' : `Show all ${anytime.length} tasks`}
-                </Button>}
-                {!!completed.length && <details className={`mt-3 ${styles.sectionDetails}`}>
-                  <summary className="cursor-pointer text-sm text-muted-foreground">Completed ({completed.length})</summary>
-                  <ul className={`mt-1 ${styles.taskRows}`}>{completed.map(entry => renderTask(entry, 'anytime'))}</ul>
-                </details>}
-              </AnytimeDropTarget>
+              <div className={styles.essentialsTasks}>
+                <AnytimeDropTarget>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h2 id="home-anytime-heading" className="text-base font-semibold">{anytimeLabel}</h2>
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label="Add an Anytime task"
+                      onClick={() => setCapture({ day })}><Plus aria-hidden="true" /></Button>
+                  </div>
+                  {sections && (anytime.length
+                    ? <ul id="home-anytime-tasks" className={styles.taskRows}>{visibleAnytime.map(entry => renderTask(entry, 'anytime'))}</ul>
+                    : <p className="text-sm text-muted-foreground">No anytime tasks.</p>)}
+                  {anytime.length > 5 && <Button type="button" size="sm" variant="ghost" aria-expanded={expandedAnytime}
+                    aria-controls="home-anytime-tasks" onClick={() => setExpandedAnytimeDay(expandedAnytime ? null : day)}>
+                    {expandedAnytime ? 'Show fewer' : `Show all ${anytime.length} tasks`}
+                  </Button>}
+                  {!!completed.length && <details className={`mt-3 ${styles.sectionDetails}`}>
+                    <summary className="cursor-pointer text-sm text-muted-foreground">Completed ({completed.length})</summary>
+                    <ul className={`mt-1 ${styles.taskRows}`}>{completed.map(entry => renderTask(entry, 'anytime'))}</ul>
+                  </details>}
+                </AnytimeDropTarget>
 
-              {sections && <section aria-label="Tasks to plan" className="space-y-2">
-                <details className={`group border-y py-2.5 ${styles.sectionDetails}`}>
-                  <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-                    <Inbox className="size-4 text-muted-foreground" aria-hidden="true" />
-                    Unscheduled tasks <span className="text-xs tabular-nums text-muted-foreground">{sections.unscheduled.length}</span>
-                    <ChevronDown className="ml-auto size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
-                  </summary>
-                  {sections.unscheduled.length ? <ul className={`mt-2 ${styles.taskRows}`}>{sections.unscheduled.map(entry => renderTask(entry, 'unscheduled'))}</ul> :
-                    <p className="mt-2 text-sm text-muted-foreground">No unplanned tasks.</p>}
-                </details>
-                {viewingToday && sections.overdue.length > 0 && <details className={styles.sectionDetails}>
-                  <summary className="cursor-pointer text-sm text-muted-foreground">Overdue ({sections.overdue.length})</summary>
-                  <ul className={`mt-1 ${styles.taskRows}`}>{sections.overdue.map(entry => renderTask(entry, 'overdue'))}</ul>
-                </details>}
-              </section>}
+                {sections && <section aria-label="Tasks to plan" className="space-y-2">
+                  <details className={`group border-y py-2.5 ${styles.sectionDetails}`}>
+                    <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                      <Inbox className="size-4 text-muted-foreground" aria-hidden="true" />
+                      Unscheduled tasks <span className="text-xs tabular-nums text-muted-foreground">{sections.unscheduled.length}</span>
+                      <ChevronDown className="ml-auto size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+                    </summary>
+                    {sections.unscheduled.length ? <ul className={`mt-2 ${styles.taskRows}`}>{sections.unscheduled.map(entry => renderTask(entry, 'unscheduled'))}</ul> :
+                      <p className="mt-2 text-sm text-muted-foreground">No unplanned tasks.</p>}
+                  </details>
+                  {viewingToday && sections.overdue.length > 0 && <details className={styles.sectionDetails}>
+                    <summary className="cursor-pointer text-sm text-muted-foreground">Overdue ({sections.overdue.length})</summary>
+                    <ul className={`mt-1 ${styles.taskRows}`}>{sections.overdue.map(entry => renderTask(entry, 'overdue'))}</ul>
+                  </details>}
+                </section>}
+              </div>
 
-              <RecentNotes />
+              <RecentNotes onCreate={() => captureNote('')} />
             </aside>
           </div>
         </div>

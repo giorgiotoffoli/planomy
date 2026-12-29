@@ -1,0 +1,421 @@
+.section {
+  flex: none;
+  inline-size: 100%;
+  min-inline-size: 0;
+  margin-block-start: auto;
+}
+
+.allNotes {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-block-size: 1.5rem;
+  border-radius: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.allNotes:hover {
+  color: var(--foreground);
+}
+
+.allNotes:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.drawer {
+  --cabinet-top: #d4d6d4;
+  --cabinet-face: #a9aeac;
+  --cabinet-edge: #777e7e;
+  --well: #666c6d;
+  --handle: #53595c;
+  --jamb: 0.625rem;
+  --spring: cubic-bezier(0.2, 0.72, 0.2, 1);
+  --cabinet-ease: cubic-bezier(0.18, 0.88, 0.24, 1);
+  --paper-lift-inline: min(1.25rem, var(--workspace-inline-gutter, 1rem));
+  position: relative;
+  height: var(--drawer-open-height, 6.375rem);
+  max-height: 24rem;
+  transition: height 460ms var(--cabinet-ease);
+  isolation: isolate;
+}
+
+.drawer[data-open='false'] {
+  height: 2.5rem;
+}
+
+.cabinetScene {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  perspective: 850px;
+  overflow: visible;
+  padding: 0.625rem var(--jamb) 2.25rem;
+  border-radius: 0.4375rem;
+}
+
+.drawer[data-open='false'] .cabinetScene::after {
+  inset: 0.25rem calc(var(--jamb) - 0.25rem) 0.25rem;
+  opacity: 0;
+}
+
+.drawer[data-open='false'] .drawerFront {
+  inset-inline: 0.25rem;
+  bottom: 0.25rem;
+  height: 2rem;
+  border-radius: 0.4rem;
+}
+
+.drawer[data-open='false'] .files {
+  position: absolute;
+  inset: 0.25rem;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.drawerContent {
+  position: absolute;
+  inset: 0.625rem var(--jamb) 2.25rem;
+}
+
+.drawer[data-opening='true'] .drawerContent {
+  clip-path: inset(-0.75rem -2rem -1rem);
+}
+
+.drawer[data-opening='true'] .files {
+  animation: drawer-files-rise 460ms var(--cabinet-ease) both;
+  will-change: transform;
+}
+
+.drawer[data-opening='true'] .file :global(.notes-paper) {
+  animation: drawer-paper-rise var(--paper-opening-duration) var(--cabinet-ease) var(--paper-opening-delay) both;
+  will-change: translate;
+}
+
+@keyframes drawer-files-rise {
+  from { transform: translateY(var(--drawer-opening-offset)); }
+  to { transform: translateY(0); }
+}
+
+@keyframes drawer-paper-rise {
+  from { translate: 0 1.25rem; }
+  to { translate: 0 0; }
+}
+
+:global(.dark) .drawer {
+  --cabinet-top: #4f5456;
+  --cabinet-face: #383d40;
+  --cabinet-edge: #24282b;
+  --well: #1c1f22;
+  --handle: #22272a;
+}
+
+/* The scene holds the cabinet back while lifted paper can overflow the wrapper. */
+.cabinetScene::before,
+.cabinetScene::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.cabinetScene::before {
+  inset: 0;
+  border: 1px solid var(--cabinet-edge);
+  border-radius: inherit;
+  background: linear-gradient(var(--cabinet-top), var(--cabinet-face));
+  box-shadow: inset 0 1px #fff7, inset 0 -3px #0002, 0 5px 9px -5px #0006;
+}
+
+.cabinetScene::after {
+  inset: 0.25rem calc(var(--jamb) - 0.25rem) 0.5rem;
+  border: 1px solid var(--cabinet-edge);
+  border-radius: 0.1875rem;
+  background: var(--well);
+  box-shadow: inset 0 3px 8px #0007, 0 1px #fff4;
+  opacity: 1;
+  transition: inset 420ms var(--cabinet-ease), background-color 350ms ease, opacity 180ms ease;
+}
+
+.files {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  visibility: visible;
+}
+
+.files[data-browsable='true'] {
+  touch-action: pan-y pinch-zoom;
+}
+
+.file {
+  position: relative;
+  z-index: var(--stack-index);
+  min-inline-size: 0;
+  min-block-size: 2rem;
+}
+
+.file:has(.noteLink:hover, .noteLink:focus-visible) {
+  z-index: 20;
+}
+
+.file[data-front] {
+  min-block-size: 4.5rem;
+}
+
+.noteLink {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  inline-size: 100%;
+  border-radius: 0.625rem;
+  text-align: start;
+}
+
+.file :global(.notes-paper) {
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: 5.5rem;
+  min-inline-size: 0;
+  overflow: visible;
+  border-radius: 0.625rem;
+  transform: translate(var(--swipe-offset, 0px), var(--deck-rise, 0px));
+  transform-style: preserve-3d;
+  transform-origin: 50% 100%;
+  transition:
+    transform 300ms cubic-bezier(0.2, 0.72, 0.2, 1),
+    box-shadow 180ms ease-out;
+}
+
+.file:nth-child(odd) :global(.notes-paper) {
+  transform-origin: 28% 100%;
+}
+
+.file:nth-child(even) :global(.notes-paper) {
+  transform-origin: 72% 100%;
+}
+
+.drawer :global(.notes-paper-open) {
+  padding: 0.5rem 0.875rem;
+}
+
+.drawer :global(.notes-paper h3) {
+  display: block;
+  min-height: 1.2em;
+  overflow: hidden;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer :global(.notes-paper-preview) {
+  display: -webkit-box;
+  margin-top: 0.3rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-height: 1.2;
+  mask-image: none;
+}
+
+.drawer :global(.notes-paper-meta) {
+  margin-top: 0.2rem;
+  padding-inline-end: 0;
+  font-size: 0.68rem;
+}
+
+.file:not([data-front]) :global(.notes-paper-meta) {
+  display: none;
+}
+
+.file:not([data-front]) :global(.notes-paper-preview) {
+  display: none;
+}
+
+.file:not([data-front]):has(.noteLink:hover, .noteLink:focus-visible) :global(.notes-paper-preview) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+}
+
+.noteLink:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--foreground) 35%, var(--muted-foreground));
+  outline-offset: -3px;
+}
+
+.file[data-arriving] :global(.notes-paper) {
+  --arrival: 10px;
+  animation: settle 230ms var(--spring);
+}
+
+.file[data-arriving='-1'] :global(.notes-paper) {
+  --arrival: -10px;
+}
+
+@keyframes settle {
+  from { translate: var(--arrival) -4px; }
+  to { translate: 0 0; }
+}
+
+.drawerFront {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  height: 1.75rem;
+  margin: 0;
+  z-index: 30;
+  border: 1px solid var(--cabinet-edge);
+  border-radius: 0.1875rem;
+  background: linear-gradient(var(--cabinet-top), var(--cabinet-face));
+  box-shadow: inset 0 1px #fff6, inset 0 -2px #0002, 0 3px 4px -2px #0008;
+  transition:
+    transform 120ms ease-out,
+    filter 120ms ease-out,
+    box-shadow 130ms ease-out,
+    border-color 120ms ease-out,
+    height 460ms var(--cabinet-ease),
+    inset-inline-start 460ms var(--cabinet-ease),
+    inset-inline-end 460ms var(--cabinet-ease),
+    bottom 460ms var(--cabinet-ease),
+    border-radius 460ms var(--cabinet-ease);
+  transform-origin: center top;
+  cursor: pointer;
+  user-select: none;
+}
+
+.handleCavity {
+  position: relative;
+  width: 2.75rem;
+  height: 0.375rem;
+  border: 1px solid var(--cabinet-edge);
+  border-radius: 0.25rem;
+  background: linear-gradient(var(--handle), color-mix(in oklab, var(--handle) 60%, var(--cabinet-face)));
+  box-shadow: inset 0 2px 3px #0007, inset 0 1px #0004, 0 1px #fff4;
+  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.drawerFront:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--foreground) 42%, var(--cabinet-face));
+  outline-offset: 2px;
+}
+
+.drawer[data-open='false'] .empty {
+  position: absolute;
+  inset: 0.25rem;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease, visibility 0s linear 140ms;
+}
+
+.empty {
+  display: grid;
+  min-block-size: 3.5rem;
+  place-items: center;
+  padding: 0.375rem;
+  border-radius: 0.25rem 0.25rem 0 0;
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.skeleton {
+  height: 0.875rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .drawerFront:hover {
+    transform: translate3d(0, 2px, 2px);
+    filter: brightness(1.02);
+    border-color: color-mix(in oklab, var(--cabinet-edge) 88%, white);
+    box-shadow: inset 0 1px #fff6, inset 0 -2px #0002, 0 4px 6px -4px #0009;
+  }
+
+  .drawerFront:hover .handleCavity {
+    border-color: color-mix(in oklab, var(--cabinet-edge) 84%, white);
+    box-shadow: inset 0 2px 3px #0007, inset 0 1px #0004, 0 1px 0 #fff6;
+  }
+
+  .drawerFront:active {
+    transform: translate3d(0, 1px, 1px) scaleY(0.985);
+    filter: brightness(0.97);
+  }
+
+  .files:has(.noteLink:hover, .noteLink:focus-visible) .file {
+    --deck-rise: -1px;
+  }
+
+  .file:nth-child(odd):has(.noteLink:hover, .noteLink:focus-visible) :global(.notes-paper) {
+    transform: perspective(900px) translate3d(calc(var(--paper-lift-inline) * -1), -0.65rem, 1.5rem) rotateY(2deg) rotateZ(-0.7deg) scale(1.015);
+    box-shadow: inset 0 1px #fff8, 0 1px 0 1px var(--paper-edge), -0.3rem 0.75rem 1.2rem -0.6rem #0008;
+    will-change: transform, box-shadow;
+  }
+
+  .file:nth-child(even):has(.noteLink:hover, .noteLink:focus-visible) :global(.notes-paper) {
+    transform: perspective(900px) translate3d(var(--paper-lift-inline), -0.65rem, 1.5rem) rotateY(-2deg) rotateZ(0.7deg) scale(1.015);
+    box-shadow: inset 0 1px #fff8, 0 1px 0 1px var(--paper-edge), 0.3rem 0.75rem 1.2rem -0.6rem #0008;
+    will-change: transform, box-shadow;
+  }
+
+}
+
+@media (pointer: coarse) {
+  .noteLink,
+  .allNotes {
+    min-block-size: 2.75rem;
+  }
+
+  .file:not([data-front]) {
+    min-block-size: 2.75rem;
+  }
+}
+
+.empty {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 160ms ease, visibility 0s linear;
+}
+
+@media (width < 24rem) {
+  .drawer {
+    --jamb: 0.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer,
+  .cabinetScene::after,
+  .empty,
+  .handleCavity {
+    transition: none;
+  }
+
+  .file :global(.notes-paper) {
+    transform: none !important;
+    transition: none;
+  }
+
+  .drawerFront {
+    transition: none;
+  }
+
+  .drawerFront:hover,
+  .drawerFront:active {
+    transform: none;
+    filter: none;
+  }
+
+  .file[data-arriving] :global(.notes-paper) {
+    animation: none;
+  }
+
+  .drawer[data-opening='true'] .file :global(.notes-paper) {
+    animation: none;
+    translate: none;
+  }
+}

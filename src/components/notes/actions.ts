@@ -82,5 +82,5 @@ export async function removeNoteTag(noteId: string, tagId: string) {
 }
 
 export async function getRecentNotes() {
-  return (await getNotesRepository()).getRecentNotes()
+  return (await getNotesRepository()).getRecentNotes({ pinnedFirst: false })
 }

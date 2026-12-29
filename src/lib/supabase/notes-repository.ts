@@ -289,13 +289,14 @@ export function createNotesRepository(
     if (error) throw new Error('The tag could not be removed from this note.')
   }
 
-  async function getRecentNotes() {
+  async function getRecentNotes({ pinnedFirst = true } = {}) {
     assertActive()
-    const { data, error } = await supabase.from('notes')
+    const query = supabase.from('notes')
       .select('*')
       .eq('user_id', userId)
       .is('deleted_at', null)
-      .order('pinned', { ascending: false })
+    if (pinnedFirst) query.order('pinned', { ascending: false })
+    const { data, error } = await query
       .order('updated_at', { ascending: false })
       .order('id')
       .limit(4)

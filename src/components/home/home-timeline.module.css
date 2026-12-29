@@ -17,6 +17,7 @@
 }
 
 .workspace {
+  --workspace-inline-gutter: 1rem;
   display: grid;
   gap: 1.75rem;
   width: min(100%, 90rem);
@@ -26,7 +27,7 @@
 
 .primary, .essentials { min-width: 0; }
 .primary { display: flex; flex-direction: column; gap: 1.125rem; }
-.essentials { display: flex; flex-direction: column; gap: 1.75rem; }
+.essentials, .essentialsTasks { display: flex; flex-direction: column; gap: 1.75rem; }
 .timelineScroll {
   position: relative;
   min-width: 0;
@@ -35,8 +36,23 @@
   scrollbar-width: thin;
   scroll-padding-block: 24px;
 }
-.timelineScroll::before,
-.timelineScroll::after {
+.timelineScroll[data-empty] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-block-size: 0;
+  max-height: none;
+  overflow: visible;
+  padding-block-end: 0;
+}
+.timelineScroll[data-empty] > .timeline {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-block-size: 0;
+}
+.timelineScroll:not([data-empty])::before,
+.timelineScroll:not([data-empty])::after {
   content: '';
   position: sticky;
   z-index: 4;
@@ -140,8 +156,50 @@
   position: absolute;
   inset: 6px;
   border-radius: inherit;
-  background: var(--foreground);
-  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px color-mix(in oklab, var(--foreground) 13%, transparent);
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+.track[data-empty] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-block-size: 0;
+  padding-block: 1rem;
+}
+.track[data-empty] > .segment {
+  flex: 1;
+  align-items: stretch;
+}
+.track[data-empty] .rail {
+  inset-block: 1rem;
+  animation: scrubber-appear 520ms ease-out both;
+}
+.track[data-empty] .rail {
+  background-color: color-mix(in oklab, var(--list-color-teal) 24%, transparent);
+}
+.track[data-empty] .rail::before,
+.track[data-empty] .rail::after {
+  position: absolute;
+  inset-inline: -3px;
+  height: 1px;
+  content: '';
+  background: inherit;
+}
+.track[data-empty] .rail::before { top: 0; }
+.track[data-empty] .rail::after { bottom: 0; }
+@keyframes scrubber-appear {
+  from { opacity: 0; }
+  to { opacity: 0.95; }
+}
+.nowTime {
+  position: absolute;
+  inset-inline-end: 100%;
+  top: 50%;
+  translate: 0 -50%;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
 }
 .busySegment { display: grid; gap: 0.35rem; padding-block: 0.2rem; }
 .overlapLabel { margin-inline-start: calc(var(--time-column) + var(--timeline-gutter)); margin-bottom: 0.1rem; font-size: 0.7rem; color: var(--muted-foreground); }
@@ -268,6 +326,61 @@
   background: color-mix(in oklab, var(--primary) 60%, transparent);
 }
 .gap[data-over="true"] { min-height: max(38px, var(--gap-height)); color: var(--primary); }
+.gap[data-empty] {
+  min-block-size: clamp(11.5rem, 24dvh, 14rem);
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.25rem clamp(0.875rem, 2.5cqw, 1.75rem);
+  border-block: 1px solid var(--border-subtle);
+  background: color-mix(in oklab, var(--foreground) 2%, var(--background));
+  animation: empty-arrive 380ms ease-out both;
+}
+@keyframes empty-arrive {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.emptyIntro h2 {
+  color: var(--foreground);
+  font-size: clamp(1.125rem, 2.2cqw, 1.375rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+.emptyIntro p {
+  margin-block-start: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+.gap[data-empty] .gapAction {
+  min-block-size: 2.25rem;
+  padding-inline: 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  white-space: normal;
+  text-align: start;
+}
+.gap[data-empty] .gapAction svg { order: -1; }
+.gap[data-empty] .gapAction:hover { background: var(--surface-hover); }
+.gap[data-empty] .gapAction:hover span { text-decoration: none; }
+.gap[data-empty] .gapAction:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.gap[data-empty][data-over="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-active);
+}
+@media (prefers-reduced-motion: reduce) {
+  .track[data-empty] .rail,
+  .gap[data-empty] {
+    animation: none;
+  }
+}
 .dropPreview {
   display: inline-flex;
   align-items: center;
@@ -294,15 +407,16 @@
   .block:hover .secondaryControl, .block:focus-within .secondaryControl { opacity: 1; }
 }
 @container (min-width: 45rem) {
-  .workspace { padding-inline: 1.5rem; }
+  .workspace { --workspace-inline-gutter: 1.5rem; padding-inline: 1.5rem; }
   .timeline { --time-column: 4.125rem; --timeline-gutter: 1.625rem; }
 }
 @container (min-width: 51rem) {
   .workspace { height: 100%; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); gap: clamp(1.75rem, 3.2cqw, 3.5rem); padding-bottom: 0; }
   .primary, .essentials { min-height: 0; }
-  .timelineScroll, .essentials { overflow: auto; scrollbar-width: thin; padding-bottom: 2rem; }
+  .timelineScroll { overflow: auto; scrollbar-width: thin; padding-bottom: 2rem; }
   .timelineScroll { max-height: none; scrollbar-gutter: stable; padding-inline-end: 0.4rem; }
-  .essentials { padding-inline: 0.25rem; }
+  .essentials { overflow: visible; padding-inline: 0.25rem; }
+  .essentialsTasks { flex: 1; min-block-size: 0; overflow: auto; scrollbar-width: thin; padding-block-end: 2rem; }
   .anytimeJump { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
