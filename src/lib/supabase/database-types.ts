@@ -235,6 +235,7 @@ export type Database = {
           list_id: string | null
           category_id: string | null
           color: string | null
+          color_source: string | null
           location: string | null
           recurrence_rule: Json | null
           show_in_list: boolean
@@ -256,6 +257,7 @@ export type Database = {
           list_id?: string | null
           category_id?: string | null
           color?: string | null
+          color_source?: string | null
           location?: string | null
           recurrence_rule?: Json | null
           show_in_list?: boolean
@@ -277,6 +279,7 @@ export type Database = {
           list_id?: string | null
           category_id?: string | null
           color?: string | null
+          color_source?: string | null
           location?: string | null
           recurrence_rule?: Json | null
           show_in_list?: boolean
@@ -318,6 +321,7 @@ export type Database = {
           list_id: string | null
           category_id: string | null
           color: string | null
+          color_source: string | null
           location: string | null
           show_in_upcoming: boolean | null
           occurrence_key: string
@@ -340,6 +344,7 @@ export type Database = {
           list_id?: string | null
           category_id?: string | null
           color?: string | null
+          color_source?: string | null
           location?: string | null
           show_in_upcoming?: boolean | null
           occurrence_key: string
@@ -362,6 +367,7 @@ export type Database = {
           list_id?: string | null
           category_id?: string | null
           color?: string | null
+          color_source?: string | null
           location?: string | null
           show_in_upcoming?: boolean | null
           occurrence_key?: string
@@ -545,6 +551,7 @@ export type Database = {
           id: string
           list_id: string | null
           color: string | null
+          color_source: string | null
           notes: string | null
           position: number
           category_id: string | null
@@ -562,6 +569,7 @@ export type Database = {
           id?: string
           list_id?: string | null
           color?: string | null
+          color_source?: string | null
           notes?: string | null
           position?: number
           category_id?: string | null
@@ -579,6 +587,7 @@ export type Database = {
           id?: string
           list_id?: string | null
           color?: string | null
+          color_source?: string | null
           notes?: string | null
           position?: number
           category_id?: string | null

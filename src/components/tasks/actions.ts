@@ -12,6 +12,7 @@ import {
 import { populateNextScheduledOccurrence } from '@/lib/recurring-sessions'
 import { isDateKey, localDateKey } from '@/lib/today'
 import type { Json } from '@/lib/supabase/database-types'
+import { normalizeItemColor, normalizeItemColorSource } from '@/lib/list-colors'
 
 type SupabaseError = { code?: string; message: string }
 
@@ -68,6 +69,12 @@ function normalizedTaskFields(input: CreateTaskInput) {
     // A time without a date is never persisted as an invisible deadline.
     due_time: dueTime,
     recurrence_rule: normalizeRecurrenceRule(input.repeatRule) as unknown as Json | null,
+    ...(input.color !== undefined || input.colorSource !== undefined
+      ? {
+          color: normalizeItemColor(input.color),
+          color_source: normalizeItemColorSource(input.colorSource),
+        }
+      : {}),
   }
 }
 
@@ -93,15 +100,17 @@ export async function createTask(input: CreateTaskInput) {
   // Focus is applied through the trusted RPC after the task has an id. This
   // preserves the database's serialized three-task limit.
   const task = {
+    ...(input.id ? { id: input.id } : {}),
     user_id: user.id,
     ...fields,
     focused: false,
     stashed: false,
   }
 
-  const { data, error } = await supabase
-    .from('tasks')
-    .insert([task])
+  const taskQuery = input.id
+    ? supabase.from('tasks').upsert([task], { onConflict: 'id' })
+    : supabase.from('tasks').insert([task])
+  const { data, error } = await taskQuery
     .select('*, list:lists(id, title, emoji, default_view, color), category:categories(id, list_id, color)')
     .single()
 
@@ -318,14 +327,16 @@ export async function renameTask(taskId: string, title: string) {
   }
 }
 
-export async function updateTaskDueDate(taskId: string, newDueDate: string) {
+export async function updateTaskDueDate(taskId: string, newDueDate: string, newDueTime?: string | null) {
   const supabase = await createClient()
 
   const { error } = await supabase
     .from('tasks')
     .update({
       due_date: newDueDate || null,
-      ...(newDueDate ? {} : { due_time: null }),
+      ...(newDueDate
+        ? newDueTime === undefined ? {} : { due_time: newDueTime }
+        : { due_time: null }),
     })
     .eq('id', taskId)
 

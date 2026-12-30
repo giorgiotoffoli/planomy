@@ -82,6 +82,8 @@ export async function saveTimeBlock(
   blockId?: string,
   occurrenceId?: string | null,
   preserveOpenEnd = false,
+  minimumDurationMinutes = SLOT_MINUTES,
+  clientBlockId?: string,
 ) {
   const start = Date.parse(startsAt)
   const normalizedEndsAt = preserveOpenEnd ? endsAt : endsAt ?? (
@@ -89,7 +91,7 @@ export async function saveTimeBlock(
       ? new Date(start + SLOT_MINUTES * MINUTE).toISOString()
       : null
   )
-  validateScheduledTime(startsAt, normalizedEndsAt)
+  validateScheduledTime(startsAt, normalizedEndsAt, minimumDurationMinutes)
   const { supabase, user } = await authenticatedClient()
   const { data: task, error: taskError } = await supabase
     .from('tasks')
@@ -128,9 +130,11 @@ export async function saveTimeBlock(
       .eq('id', blockId)
       .eq('task_id', taskId)
       .eq('user_id', user.id)
-    : supabase
-      .from('task_time_blocks')
-      .insert({
+    : clientBlockId
+      ? supabase
+        .from('task_time_blocks')
+        .upsert({
+        id: clientBlockId,
         task_id: taskId,
         user_id: user.id,
         starts_at: startsAt,
@@ -138,7 +142,18 @@ export async function saveTimeBlock(
         ...occurrenceFields,
         status: 'scheduled',
         is_override: Boolean(resolvedOccurrenceId !== undefined),
-      })
+        }, { onConflict: 'id' })
+      : supabase
+        .from('task_time_blocks')
+        .insert({
+          task_id: taskId,
+          user_id: user.id,
+          starts_at: startsAt,
+          ends_at: normalizedEndsAt,
+          ...occurrenceFields,
+          status: 'scheduled',
+          is_override: Boolean(resolvedOccurrenceId !== undefined),
+        })
 
   const { data, error } = await mutation.select('*').single()
   if (error) throw databaseError(error)

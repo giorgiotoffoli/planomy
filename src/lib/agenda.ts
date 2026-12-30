@@ -51,12 +51,13 @@ export function snapInstant(
   return start + Math.max(0, Math.min(minutes - durationMinutes, Math.round(offsetMinutes / snapMinutes) * snapMinutes)) * MINUTE
 }
 
-export function validateInterval(startsAt: string, endsAt: string) {
+export function validateInterval(startsAt: string, endsAt: string, minimumMinutes = SLOT_MINUTES) {
   // Require an explicit offset so the server never interprets a browser wall time.
   const zoned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/
   const start = Date.parse(startsAt), end = Date.parse(endsAt)
-  if (!zoned.test(startsAt) || !zoned.test(endsAt) || !Number.isFinite(start) || !Number.isFinite(end) || end - start < SLOT_MINUTES * MINUTE) {
-    throw new Error('Choose valid times at least 15 minutes apart.')
+  const minimum = Math.max(1, minimumMinutes)
+  if (!zoned.test(startsAt) || !zoned.test(endsAt) || !Number.isFinite(start) || !Number.isFinite(end) || end - start < minimum * MINUTE) {
+    throw new Error(`Choose valid times at least ${minimum} minutes apart.`)
   }
   return { start, end }
 }
@@ -64,6 +65,7 @@ export function validateInterval(startsAt: string, endsAt: string) {
 export function validateScheduledTime(
   startsAt: string,
   endsAt: string | null,
+  minimumMinutes = SLOT_MINUTES,
 ) {
   const zoned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/
   const start = Date.parse(startsAt)
@@ -73,7 +75,7 @@ export function validateScheduledTime(
 
   if (endsAt === null) return { start, end: null }
 
-  const { end } = validateInterval(startsAt, endsAt)
+  const { end } = validateInterval(startsAt, endsAt, minimumMinutes)
   return { start, end }
 }
 

@@ -7,7 +7,7 @@ import type {
 } from '@/types'
 import { generateOccurrenceDateKeys, normalizeRecurrenceRule, recurrenceMatchesDate, recurrenceWeekdayTime, zonedDateTimeToInstant } from './recurrence.ts'
 import { addCalendarDays, isDateKey } from './today.ts'
-import { normalizeItemColor } from './list-colors.ts'
+import { normalizeItemColor, normalizeItemColorSource } from './list-colors.ts'
 
 const zonedInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/
 
@@ -62,6 +62,7 @@ export function normalizeEventFields(input: CreateEventInput) {
       list_id: input.listId || null,
       category_id: input.categoryId || null,
       color: normalizeItemColor(input.color),
+      color_source: normalizeItemColorSource(input.colorSource),
       all_day: true as const,
       starts_at: null,
       ends_at: null,
@@ -87,6 +88,7 @@ export function normalizeEventFields(input: CreateEventInput) {
     list_id: input.listId || null,
     category_id: input.categoryId || null,
     color: normalizeItemColor(input.color),
+    color_source: normalizeItemColorSource(input.colorSource),
     all_day: false as const,
     starts_at: input.startsAt,
     ends_at: input.endsAt || null,
@@ -177,6 +179,7 @@ function applyException(
     // A nullable exception color intentionally resets this occurrence to the
     // inherited Category/List color instead of restoring the series override.
     color: exception.color,
+    color_source: exception.color_source ?? (exception.color ? 'explicit' : null),
     all_day: exception.all_day ?? occurrence.all_day,
     starts_at: exception.starts_at,
     ends_at: exception.ends_at,

@@ -7,6 +7,7 @@ import { getOnboardingState } from '@/components/onboarding/actions'
 import { redirect } from 'next/navigation'
 import { getUserLists } from '@/components/lists/queries'
 import { WorkspaceContent, WorkspaceDock } from '@/components/layout/workspace-dock'
+import dockStyles from '@/components/layout/workspace-dock.module.css'
 
 export default async function AppLayout({
   children,
@@ -20,10 +21,10 @@ export default async function AppLayout({
 
   return (
     <E2EEProvider userId={onboarding.userId}>
-      <SidebarProvider>
+      <SidebarProvider className={dockStyles.workspace}>
         <E2EEGate initialKeychain={onboarding.keychain}>
           <AppSidebar lists={lists} />
-          <SidebarInset className="min-w-0 p-0 md:[--workspace-dock-clearance:calc(4.875rem+max(0.875rem,env(safe-area-inset-bottom)))]">
+          <SidebarInset className="min-w-0 p-0">
             <AgendaProvider><WorkspaceContent>{children}</WorkspaceContent></AgendaProvider>
           </SidebarInset>
           <WorkspaceDock lists={lists} />

@@ -19,6 +19,7 @@ test('timed events retain explicit instants', () => {
       list_id: 'school',
       category_id: null,
       color: null,
+      color_source: null,
       all_day: false,
       starts_at: '2026-10-14T14:00:00-05:00',
       ends_at: '2026-10-14T15:00:00-05:00',
@@ -45,6 +46,19 @@ test('all-day events retain date-only exclusive boundaries', () => {
   assert.equal(event.ends_at, null)
   assert.equal(event.time_zone, 'UTC')
   assert.equal(event.recurrence_rule, null)
+})
+
+test('event color fields retain whether a palette choice was automatic or explicit', () => {
+  const base = {
+    title: 'encrypted-title', listId: null, allDay: false as const,
+    startsAt: '2026-10-14T14:00:00Z', endsAt: '2026-10-14T15:00:00Z',
+  }
+  assert.deepEqual(
+    ['automatic', 'explicit'].map((colorSource) => normalizeEventFields({
+      ...base, color: 'teal', colorSource: colorSource as 'automatic' | 'explicit',
+    }).color_source),
+    ['automatic', 'explicit'],
+  )
 })
 
 test('event and Calendar ranges reject inverted boundaries', () => {
@@ -88,6 +102,31 @@ test('recurring timed events preserve wall-clock time across DST', () => {
     '2026-03-16T13:00:00.000Z',
   ])
   assert.equal(new Set(occurrences.map((item) => item.id)).size, 3)
+})
+
+test('recurring events keep their automatic series color and allow an explicit occurrence override', () => {
+  const event: CalendarEventWithList = {
+    id: 'workout', user_id: 'user', list_id: null, title: 'Workout', description: null,
+    location: null, color: 'violet', color_source: 'automatic', all_day: false,
+    starts_at: '2026-10-19T14:00:00.000Z', ends_at: '2026-10-19T15:00:00.000Z',
+    starts_on: null, ends_on: null, time_zone: 'UTC',
+    recurrence_rule: { frequency: 'weekly', startDate: '2026-10-19', weekdays: [1] },
+    created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', list: null,
+  }
+  const occurrences = expandCalendarEvents([event], [{
+    id: 'workout-override', event_id: event.id, user_id: 'user', occurrence_key: '2026-10-26|UTC',
+    cancelled: false, title: 'Workout', description: null, location: null, time_zone: 'UTC',
+    list_id: null, category_id: null, category: null, color: 'orange', color_source: 'explicit',
+    all_day: false, starts_at: '2026-10-26T14:00:00.000Z', ends_at: '2026-10-26T15:00:00.000Z',
+    starts_on: null, ends_on: null, show_in_upcoming: true, created_at: '', updated_at: '',
+  }], {
+    startsAt: '2026-10-19T00:00:00Z', endsAt: '2026-11-03T00:00:00Z',
+    startsOn: '2026-10-19', endsOn: '2026-11-03',
+  })
+  assert.deepEqual(occurrences.map(({ color, color_source }) => [color, color_source]), [
+    ['violet', 'automatic'], ['orange', 'explicit'], ['violet', 'automatic'],
+  ])
+  assert.equal(new Set(occurrences.map((item) => item.source_event_id)).size, 1)
 })
 
 test('weekly weekday schedules keep one series while using each day\'s wall-clock time', () => {

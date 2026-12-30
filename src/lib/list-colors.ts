@@ -12,6 +12,16 @@ export const PLANOMY_LIST_COLORS = [
 ] as const
 
 export type ListColor = (typeof PLANOMY_LIST_COLORS)[number]['id']
+export type ItemColorSource = 'automatic' | 'explicit'
+
+export type TimelineColorInput = {
+  itemColor: ListColor | null | undefined
+  colorSource?: ItemColorSource | null
+  categoryColor?: ListColor | null
+  listColor?: ListColor | null
+  identity: string
+  neighboringColors?: readonly (ListColor | null | undefined)[]
+}
 
 const listColorIds = new Set<string>(
   PLANOMY_LIST_COLORS.map(({ id }) => id),
@@ -25,6 +35,12 @@ export function normalizeItemColor(value: unknown): ListColor | null {
   if (value === null || value === undefined || value === '') return null
   if (!isListColor(value)) throw new Error('Choose a color from the approved palette.')
   return value
+}
+
+export function normalizeItemColorSource(value: unknown): ItemColorSource | null {
+  if (value === null || value === undefined || value === '') return null
+  if (value === 'automatic' || value === 'explicit') return value
+  throw new Error('Choose a valid item color source.')
 }
 
 export function resolveItemColor(
@@ -47,8 +63,54 @@ export function resolveEventColor(
   eventColor: ListColor | null | undefined,
   categoryColor: ListColor | null | undefined,
   listColor: ListColor | null | undefined,
+  colorSource?: ItemColorSource | null,
 ) {
-  return eventColor ?? resolveInheritedColor(categoryColor, listColor)
+  if (eventColor && colorSource !== 'automatic') return eventColor
+  const inherited = resolveInheritedColor(categoryColor, listColor)
+  if (inherited) return inherited
+  if (eventColor) return eventColor
+  return null
+}
+
+function paletteIndex(color: ListColor) {
+  return PLANOMY_LIST_COLORS.findIndex((option) => option.id === color)
+}
+
+function stableIndex(seed: string) {
+  let hash = 2166136261
+  for (let index = 0; index < seed.length; index++) {
+    hash ^= seed.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0) % PLANOMY_LIST_COLORS.length
+}
+
+export function chooseAutomaticListColor(
+  neighboringColors: readonly (ListColor | null | undefined)[],
+  seed: string,
+): ListColor {
+  const paletteSize = PLANOMY_LIST_COLORS.length
+  const neighbors = neighboringColors.flatMap((color) => color ? [paletteIndex(color)] : [])
+  const tieStart = stableIndex(seed)
+  const ranked = PLANOMY_LIST_COLORS.map((option, index) => {
+    const distance = neighbors.reduce((total, neighbor) => {
+      const direct = Math.abs(index - neighbor)
+      return total + Math.min(direct, paletteSize - direct)
+    }, 0)
+    const repeats = neighbors.filter((neighbor) => neighbor === index).length
+    const rotation = (index - tieStart + paletteSize) % paletteSize
+    return { color: option.id, score: distance - repeats * paletteSize, rotation }
+  }).sort((left, right) => right.score - left.score || left.rotation - right.rotation)
+  return ranked[0]!.color
+}
+
+/** Resolve explicit overrides, parent colors, stored automatic colors, then stable fallback. */
+export function resolveTimelineColor(input: TimelineColorInput): ListColor {
+  if (input.itemColor && input.colorSource !== 'automatic') return input.itemColor
+  const inherited = resolveInheritedColor(input.categoryColor, input.listColor)
+  if (inherited) return inherited
+  if (input.itemColor) return input.itemColor
+  return chooseAutomaticListColor(input.neighboringColors ?? [], input.identity)
 }
 
 export function listColorCssValue(color: ListColor | null | undefined) {
@@ -80,6 +142,14 @@ export function eventColorStyle(
   eventColor: ListColor | null | undefined,
   categoryColor: ListColor | null | undefined,
   listColor: ListColor | null | undefined,
+  colorSource?: ItemColorSource | null,
+  identity = 'event',
 ) {
-  return listColorStyle(resolveEventColor(eventColor, categoryColor, listColor))
+  return listColorStyle(resolveTimelineColor({
+    itemColor: eventColor,
+    colorSource,
+    categoryColor,
+    listColor,
+    identity,
+  }))
 }

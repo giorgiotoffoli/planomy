@@ -1,6 +1,6 @@
 'use client'
 
-import { Calendar, Feather, Inbox, ListChecks, Sun, User } from 'lucide-react'
+import { Calendar1, CircleCheck, createLucideIcon, Feather, Inbox, ListChecks, User, type IconNode } from 'lucide-react'
 import { motion, useReducedMotion, useSpring, useTransform, useVelocity, type MotionStyle, type MotionValue } from 'motion/react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
@@ -14,9 +14,20 @@ import { ProfileButton } from './app-sidebar/profile-button'
 import SearchModal from './search-modal'
 import styles from './workspace-dock.module.css'
 
+const astroidIconNode: IconNode = [
+  [
+    'path',
+    {
+      d: 'M12.983 21.186a1 1 0 0 1-1.966 0 10 10 0 0 0-8.203-8.203 1 1 0 0 1 0-1.966 10 10 0 0 0 8.203-8.203 1 1 0 0 1 1.966 0 10 10 0 0 0 8.203 8.203 1 1 0 0 1 0 1.966 10 10 0 0 0-8.203 8.203',
+    },
+  ],
+]
+
+const Astroid = createLucideIcon('Astroid', astroidIconNode)
+
 const destinations = [
-  { label: 'Today', href: '/home', Icon: Sun },
-  { label: 'Calendar', href: '/calendar', Icon: Calendar },
+  { label: 'Today', href: '/home', Icon: Astroid },
+  { label: 'Calendar', href: '/calendar', Icon: Calendar1 },
   { label: 'Notes', href: '/notes', Icon: Feather },
 ] as const
 
@@ -60,8 +71,28 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
   const [destination, selectDestination] = useOptimistic(current)
   const [listsOpenedAt, setListsOpenedAt] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const dockRef = useRef<HTMLElement>(null)
   const listsOpen = !isMobile && listsOpenedAt === pathname
   const closeLists = () => setListsOpenedAt(null)
+
+  useLayoutEffect(() => {
+    const dock = dockRef.current
+    const workspace = dock?.closest<HTMLElement>('[data-slot="sidebar-wrapper"]')
+    if (!dock || !workspace) return
+
+    const updateHeight = () => {
+      const height = dock.getBoundingClientRect().height
+      if (height > 0) workspace.style.setProperty('--workspace-dock-height', `${height}px`)
+      else workspace.style.removeProperty('--workspace-dock-height')
+    }
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(dock, { box: 'border-box' })
+    updateHeight()
+    return () => {
+      observer.disconnect()
+      workspace.style.removeProperty('--workspace-dock-height')
+    }
+  }, [])
 
   useEffect(() => {
     function onShortcut(event: KeyboardEvent) {
@@ -88,7 +119,7 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
   const selected = listsOpen ? 3 : destination
   return (
     <>
-      <nav className={styles.dock} aria-label="Workspace">
+      <nav ref={dockRef} className={styles.dock} aria-label="Workspace">
         <div className={styles.tabs}>
           <Selection index={selected} />
           {destinations.map(({ label, href, Icon }, index) => (
@@ -112,13 +143,13 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
           <Popover open={listsOpen} onOpenChange={(open) => setListsOpenedAt(open ? pathname : null)}>
             <PopoverTrigger asChild>
               <button type="button" className={styles.item} data-active={selected === 3}
-                aria-label="Lists"
+                aria-label="Tasks"
                 aria-current={current === 3 ? 'location' : undefined} aria-keyshortcuts="Meta+4 Control+4">
-                <span className={styles.icon}><ListChecks aria-hidden="true" /></span>
-                <span>Lists</span>
+                <span className={styles.icon}><CircleCheck aria-hidden="true" /></span>
+                <span>Tasks</span>
               </button>
             </PopoverTrigger>
-            <PopoverContent side="top" sideOffset={14} aria-label="Lists"
+            <PopoverContent side="top" sideOffset={14} aria-label="Tasks"
               className="max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto rounded-2xl p-2.5">
               <Link href="/lists" onNavigate={closeLists} aria-current={pathname === '/lists' ? 'page' : undefined}
                 className="mb-1 flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm font-semibold hover:bg-surface-hover aria-[current=page]:bg-accent">

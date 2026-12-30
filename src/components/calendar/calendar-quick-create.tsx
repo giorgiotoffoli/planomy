@@ -30,6 +30,8 @@ import { useCalendarPreferences } from '@/components/settings/calendar-preferenc
 import type { List } from '@/types'
 
 export type QuickCreateDraft = {
+  taskId: string
+  blockId: string
   startsAt: Date
   endsAt: Date | null
   anchor: { x: number; y: number }
@@ -38,6 +40,8 @@ export type QuickCreateDraft = {
 }
 
 export type QuickCreateInput = {
+  taskId: string
+  blockId: string
   title: string
   listId: string | null
   startsAt: Date
@@ -176,6 +180,8 @@ export default function CalendarQuickCreate({
     setError(null)
     try {
       const saved = await onCreate({
+        taskId: draft.taskId,
+        blockId: draft.blockId,
         title: trimmedTitle,
         listId: listId === NO_LIST ? null : listId,
         startsAt: resolvedRange.start,
@@ -308,7 +314,7 @@ export default function CalendarQuickCreate({
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onCancel}>
               Cancel
             </Button>
-            {onCreateEvent ? <Button type="button" variant="outline" size="sm" disabled={saving || !resolvedRange} onClick={() => { if (resolvedRange) onCreateEvent({ title: title.trim(), listId: listId === NO_LIST ? null : listId, startsAt: resolvedRange.start, endsAt: resolvedRange.end }) }}>Add event</Button> : null}
+            {onCreateEvent ? <Button type="button" variant="outline" size="sm" disabled={saving || !resolvedRange} onClick={() => { if (resolvedRange) onCreateEvent({ taskId: draft.taskId, blockId: draft.blockId, title: title.trim(), listId: listId === NO_LIST ? null : listId, startsAt: resolvedRange.start, endsAt: resolvedRange.end }) }}>Add event</Button> : null}
             <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Add task'}</Button>
           </div>
         </form>

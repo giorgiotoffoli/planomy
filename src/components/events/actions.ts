@@ -6,6 +6,7 @@ import { addCalendarDays } from '@/lib/today'
 import { type RecurrenceScope } from '@/lib/recurrence-scope'
 import { generateOccurrenceDateKeys, normalizeRecurrenceRule } from '@/lib/recurrence'
 import { createClient } from '@/lib/supabase/server'
+import type { Database } from '@/lib/supabase/database-types'
 import { toCalendarEvent, toEventOccurrenceException } from '@/lib/supabase/domain-mappers'
 import type { CreateEventInput, EventOccurrenceException, RecurrenceRule, UpdateEventInput, UpdateEventOccurrenceInput } from '@/types'
 
@@ -64,6 +65,7 @@ function exceptionFields(input: ReturnType<typeof normalizeEventFields>) {
     list_id: input.list_id,
     category_id: input.category_id,
     color: input.color,
+    color_source: input.color_source,
     all_day: input.all_day,
     starts_at: input.starts_at,
     ends_at: input.ends_at,
@@ -90,11 +92,14 @@ export async function createEvent(input: CreateEventInput) {
   await validateList(supabase, user.id, fields.list_id)
   await validateCategory(supabase, user.id, fields.list_id, fields.category_id)
 
-  const { data, error } = await supabase
-    .from('events')
-    .insert({ ...dbEventFields(fields), user_id: user.id })
-    .select(eventSelection)
-    .single()
+  const eventRow: Database['public']['Tables']['events']['Insert'] = {
+    ...(input.id ? { id: input.id } : {}),
+    ...dbEventFields(fields),
+    user_id: user.id,
+  }
+  const { data, error } = input.id
+    ? await supabase.from('events').upsert(eventRow, { onConflict: 'id' }).select(eventSelection).single()
+    : await supabase.from('events').insert(eventRow).select(eventSelection).single()
   if (error) throw new Error(error.message)
 
   revalidatePath('/calendar')
@@ -330,6 +335,7 @@ function eventFieldsFromStoredSeries(
     list_id: string | null
     category_id: string | null
     color: string | null
+    color_source: string | null
     time_zone: string
     all_day: boolean
     starts_on: string | null
@@ -348,6 +354,7 @@ function eventFieldsFromStoredSeries(
         listId: current.list_id,
         categoryId: current.category_id,
         color: current.color,
+        colorSource: current.color_source as CreateEventInput['colorSource'],
         showInUpcoming: current.show_in_upcoming,
         timeZone: current.time_zone,
         recurrenceRule,
@@ -362,6 +369,7 @@ function eventFieldsFromStoredSeries(
         listId: current.list_id,
         categoryId: current.category_id,
         color: current.color,
+        colorSource: current.color_source as CreateEventInput['colorSource'],
         showInUpcoming: current.show_in_upcoming,
         timeZone: current.time_zone,
         recurrenceRule,
@@ -569,6 +577,7 @@ export async function updateEventTiming(
       listId: current.list_id,
       categoryId: current.category_id,
       color: current.color,
+      colorSource: current.color_source as CreateEventInput['colorSource'],
       showInUpcoming: current.show_in_upcoming,
       timeZone: current.time_zone,
       recurrenceRule: current.recurrence_rule,
@@ -625,6 +634,7 @@ export async function updateEventTiming(
     listId: current.list_id,
       categoryId: current.category_id,
       color: current.color,
+      colorSource: current.color_source as CreateEventInput['colorSource'],
       showInUpcoming: current.show_in_upcoming,
     timeZone: current.time_zone,
     recurrenceRule: current.recurrence_rule,
@@ -644,6 +654,7 @@ function fieldsToInput(fields: ReturnType<typeof normalizeEventFields>): CreateE
         listId: fields.list_id,
         categoryId: fields.category_id,
         color: fields.color,
+        colorSource: fields.color_source,
         showInUpcoming: fields.show_in_upcoming,
         timeZone: fields.time_zone,
         recurrenceRule: fields.recurrence_rule,
@@ -658,6 +669,7 @@ function fieldsToInput(fields: ReturnType<typeof normalizeEventFields>): CreateE
         listId: fields.list_id,
         categoryId: fields.category_id,
         color: fields.color,
+        colorSource: fields.color_source,
         showInUpcoming: fields.show_in_upcoming,
         timeZone: fields.time_zone,
         recurrenceRule: fields.recurrence_rule,

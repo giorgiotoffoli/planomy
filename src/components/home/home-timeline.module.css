@@ -13,21 +13,24 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: var(--workspace-dock-clearance, 0px);
 }
 
 .workspace {
-  --workspace-inline-gutter: 1rem;
+  --workspace-horizontal-padding: clamp(8px, 2cqi, 28px);
+  --workspace-vertical-padding: clamp(20px, 4cqi, 56px);
   display: grid;
   gap: 1.75rem;
   width: min(100%, 90rem);
   margin-inline: auto;
-  padding: 1rem 1rem 2.5rem;
+  padding-block: var(--workspace-vertical-padding);
+  padding-inline: var(--workspace-horizontal-padding);
 }
 
 .primary, .essentials { min-width: 0; }
-.primary { display: flex; flex-direction: column; gap: 1.125rem; }
+.primary { display: flex; flex-direction: column; gap: 0.5rem; }
+.timelineViewport { position: relative; min-width: 0; }
 .essentials, .essentialsTasks { display: flex; flex-direction: column; gap: 1.75rem; }
+.timelineEndSpace { display: none; }
 .timelineScroll {
   position: relative;
   min-width: 0;
@@ -40,174 +43,335 @@
   max-height: none;
   overflow: visible;
 }
-.timelineScroll:not([data-empty])::before,
-.timelineScroll:not([data-empty])::after {
-  content: '';
-  position: sticky;
-  z-index: 4;
-  display: block;
-  height: 24px;
-  pointer-events: none;
+@media (width < 48rem) {
+  .timelineScroll:not([data-empty])::before,
+  .timelineScroll:not([data-empty])::after {
+    content: '';
+    position: sticky;
+    z-index: 4;
+    display: block;
+    height: 24px;
+    pointer-events: none;
+  }
+  .timelineScroll::before {
+    top: 0;
+    margin-bottom: -24px;
+    background: linear-gradient(to bottom, var(--background), transparent);
+  }
+  .timelineScroll::after {
+    bottom: 0;
+    margin-top: -24px;
+    background: linear-gradient(to top, var(--background), transparent);
+  }
 }
-.timelineScroll::before {
-  top: 0;
-  margin-bottom: -24px;
-  background: linear-gradient(to bottom, var(--background), transparent);
-}
-.timelineScroll::after {
-  bottom: 0;
-  margin-top: -24px;
-  background: linear-gradient(to top, var(--background), transparent);
-}
-.bar { min-height: 3.5rem; }
-
-.week {
-  display: grid;
-  grid-template-columns: auto repeat(7, minmax(0, 1fr)) auto;
-  align-items: center;
-  gap: clamp(1px, 0.5vw, 6px);
-  padding: 0.25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-}
-.week button:not(.weekArrow) {
+.dateNavigation {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  align-items: center;
-  gap: 0.125rem;
-  padding: 0.4rem 0.1rem;
-  color: var(--muted-foreground);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: background-color 150ms, color 150ms;
+  align-items: flex-start;
+  gap: 0.65rem;
 }
-.week button:not(.weekArrow):hover { background-color: var(--surface-hover); }
-.week button span:first-child { font-size: 0.68rem; }
-.week button span:last-child { font-size: 0.875rem; font-weight: 600; color: var(--foreground); }
-.week button[aria-current="date"] span:last-child { color: var(--primary); }
-.week button[aria-pressed="true"],
-.week button[aria-pressed="true"]:hover { background: var(--foreground); color: var(--background); }
-.week button[aria-pressed="true"] span:last-child { color: var(--background); }
-
-.timeline {
-  --time-column: 3.5rem;
-  --timeline-gutter: 1.125rem;
-}
-.summary {
+.dateHeadingBlock {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 1.5rem;
-  padding: 0 0 0.875rem;
-  border-bottom: 1px solid var(--border);
-}
-.summary > div { min-width: 0; flex: 1 1 9rem; }
-.summary p { font-size: 0.875rem; font-weight: 550; overflow-wrap: anywhere; }
-.summaryLabel { display: flex; align-items: baseline; gap: 0.45rem; color: var(--muted-foreground); font-size: 0.75rem; }
-.summaryLabel time { font-variant-numeric: tabular-nums; }
-.allDay, .segment {
-  display: grid;
-  grid-template-columns: var(--time-column) minmax(0, 1fr);
-  gap: var(--timeline-gutter);
+  width: 100%;
+  min-width: 0;
   align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
 }
-.summary + .allDay { padding-top: 0.75rem; }
-.track { position: relative; padding-block: 0.375rem; }
-.rail {
-  position: absolute;
-  z-index: 0;
-  inset-block: 0;
-  inset-inline-start: calc(var(--time-column) + var(--timeline-gutter) / 2 - 2px);
-  width: 4px;
-  border-radius: 999px;
-  opacity: 0.75;
-  background: var(--list-color-teal);
+.dateHeading { flex: 1; min-width: 0; margin: 0; font-size: clamp(2rem, 3.2vw, 3rem); font-weight: 600; line-height: 1.08; letter-spacing: -0.055em; }
+.datePickerTrigger {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.25rem;
+  color: var(--foreground);
+  text-align: left;
+  transition: color 150ms ease;
+}
+.datePickerTrigger:hover { color: var(--primary); }
+.datePickerTrigger:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+.dateChevron { width: 1.15rem; height: 1.15rem; flex: none; color: var(--muted-foreground); transition: transform 150ms ease; }
+.datePickerTrigger[aria-expanded="true"] .dateChevron { transform: rotate(180deg); }
+.returnTodaySlot { display: flex; min-height: 1.1rem; flex: none; align-items: center; }
+.returnToday, .calendarFooter button {
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+  font-weight: 550;
+  text-underline-offset: 0.2em;
+}
+.returnToday {
+  font-size: 0.8rem;
+  cursor: alias;
+  padding: 0.25rem 0.45rem;
+  border-radius: 0.4rem;
+  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transition: opacity 180ms ease, visibility 180ms linear;
 }
-.nowMarker {
+.returnToday[data-visible="true"] { opacity: 1; visibility: visible; pointer-events: auto; }
+.returnToday:hover, .calendarFooter button:hover { color: var(--foreground); text-decoration: underline; }
+.returnToday:focus-visible, .calendarFooter button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.dateStripRegion {
+  position: relative;
+  width: 100%;
+  min-width: min(100%, 18rem);
+}
+.dateStripViewport {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.dateStripViewport::before, .dateStripViewport::after {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  width: min(14%, 10rem);
+  content: '';
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.dateStripViewport::before {
+  left: 0;
+  background: linear-gradient(to right, var(--background), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000, transparent);
+  mask-image: linear-gradient(to right, #000, transparent);
+}
+.dateStripViewport::after {
+  right: 0;
+  background: linear-gradient(to left, var(--background), transparent);
+  -webkit-mask-image: linear-gradient(to left, #000, transparent);
+  mask-image: linear-gradient(to left, #000, transparent);
+}
+.dateStrip {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.25rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.15rem 0;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 0;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.dateStrip::-webkit-scrollbar { display: none; }
+.dateStripArrow {
+  display: grid;
   position: absolute;
   z-index: 2;
-  inset-inline-start: calc(var(--time-column) + var(--timeline-gutter) / 2 - 12px);
-  width: 24px;
-  height: 24px;
-  translate: 0 -50%;
-  border-radius: 50%;
-  cursor: pointer;
-  transition: top 200ms ease-out;
-}
-.nowMarker::before {
-  content: '';
-  position: absolute;
-  inset: 6px;
-  border-radius: inherit;
-  background: #fff;
-  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px color-mix(in oklab, var(--foreground) 18%, transparent);
-}
-.track[data-empty] { padding-block: 1rem; }
-.track[data-empty] .rail {
-  inset-block: 1rem;
-  animation: scrubber-appear 520ms ease-out both;
-}
-.track[data-empty] .rail {
-  background-color: color-mix(in oklab, var(--list-color-teal) 24%, transparent);
-}
-@keyframes scrubber-appear {
-  from { opacity: 0; }
-  to { opacity: 0.95; }
-}
-.nowTime {
-  position: absolute;
-  inset-inline-end: 100%;
   top: 50%;
-  translate: 0 -50%;
-  white-space: nowrap;
+  width: 1.45rem;
+  height: 1.45rem;
+  flex: none;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
   color: var(--muted-foreground);
-  font-size: 0.65rem;
-  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease, color 150ms ease;
 }
-.busySegment { display: grid; gap: 0.35rem; padding-block: 0.2rem; }
-.overlapLabel { margin-inline-start: calc(var(--time-column) + var(--timeline-gutter)); margin-bottom: 0.1rem; font-size: 0.7rem; color: var(--muted-foreground); }
-.stamp {
+.dateStripArrowEarlier { left: 0; }
+.dateStripArrowLater { right: 0; }
+.dateStripRegion:hover .dateStripArrow,
+.dateStripRegion:focus-within .dateStripArrow { opacity: 1; pointer-events: auto; }
+.dateStripArrow:hover { color: var(--foreground); }
+.dateStripArrow:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dateStripArrow svg { width: 1rem; height: 1rem; stroke-width: 1.75; }
+.dateStrip > button {
+  position: relative;
+  display: flex;
+  flex: 0 0 calc((100% - 1.5rem) / 7);
+  min-height: 3.1rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.16rem;
+  padding-inline: clamp(0.25rem, 0.7vw, 0.6rem);
+  border-radius: 0.65rem;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  scroll-snap-align: center;
+  transition: background-color 160ms ease, color 160ms ease, scale 160ms ease;
+}
+.dateStrip > button:hover { background-color: var(--surface-hover); color: var(--foreground); }
+.dateStrip > button:active { scale: 0.97; }
+.dateStrip > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dateStrip > button > span:first-child { font-size: 0.72rem; font-weight: 500; line-height: 1.1; }
+.dateNumber { display: inline-flex; align-items: center; gap: 0.17rem; color: var(--foreground); font-size: 0.95rem; font-weight: 600; line-height: 1.15; }
+.dateStrip > button[aria-current="date"]:not([aria-pressed="true"]) .dateNumber { color: var(--primary); }
+.todayDot { width: 0.24rem; height: 0.24rem; flex: none; border-radius: 50%; background: var(--primary); }
+.dateStrip > button[aria-pressed="true"],
+.dateStrip > button[aria-pressed="true"]:hover { background: var(--foreground); color: var(--background); }
+.dateStrip > button[aria-pressed="true"] .dateNumber { color: var(--background); }
+.dateStrip > button[aria-pressed="true"] .todayDot { background: var(--background); }
+.calendarFooter { display: flex; justify-content: flex-end; padding: 0.3rem 0.75rem 0.7rem; }
+
+.timeline {
+  min-width: 0;
+}
+.allDay {
   display: grid;
-  align-content: center;
-  padding-inline-end: 0.15rem;
-  gap: 0.125rem;
-  font-size: 0.7rem;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-  color: var(--muted-foreground);
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  gap: 1.125rem;
+  align-items: center;
 }
-.stamp time:first-child { color: var(--foreground); font-weight: 600; }
+.track { position: relative; padding-block: 0.375rem; }
+.hourRail { display: none; }
+.segment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+.overlapCluster { min-width: 0; }
+.overlapPlot { position: relative; isolation: isolate; }
+.overlapPosition { position: absolute; display: grid; grid-template-columns: minmax(0, 1fr); }
+.overlapPosition:focus-within { z-index: 1; }
+.overlapPosition > .block { min-height: 0; }
+.overlapPlot .metadata { display: none; }
+.overlapPlot .activityHeading { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.overlapPlot .activityHeading > :global(.planomy-calendar-block-content) { padding-block: 0; }
+.overlapPlot .activityDuration { display: block; }
+.overlapPlot .activityHeading .activityTime { padding-inline-start: 0.25rem; }
+.overlapPlot .activityContent { padding-block: 0.1rem; }
+.overlapPlot .inlineTitle { flex-wrap: wrap; }
+.overlapPlot .inlineTitle input { flex-basis: 100%; }
+.overlapBand {
+  min-block-size: 2px;
+  border: 1px solid color-mix(in oklab, var(--band-color) 58%, var(--border));
+  border-radius: 0.22rem;
+  background: color-mix(in oklab, var(--band-color) 23%, var(--background));
+}
+.overlapBand:is([data-phase="past"], [data-completed]) {
+  border-color: color-mix(in oklab, var(--band-color) 40%, var(--border));
+  background: color-mix(in oklab, var(--band-color) 11%, var(--background));
+}
+.overlapBand[data-phase="current"]:not([data-completed]) {
+  background: linear-gradient(
+    color-mix(in oklab, var(--band-color) 11%, var(--background)) var(--elapsed-progress),
+    color-mix(in oklab, var(--band-color) 23%, var(--background)) var(--elapsed-progress)
+  );
+}
+.overlapRoute {
+  --route-target: var(--route-in);
+  --route-color: var(--route-in-color);
+  position: relative;
+  block-size: 40px;
+  pointer-events: none;
+}
+.overlapRoute[data-edge="end"] {
+  --route-target: var(--route-out);
+  --route-color: var(--route-out-color);
+  transform: scaleY(-1);
+}
+.overlapRoute::before, .overlapRoute::after, .overlapRoute span {
+  position: absolute;
+  content: '';
+  background: var(--route-color);
+}
+.overlapRoute::before, .overlapRoute::after {
+  inline-size: 1.75px;
+  margin-inline-start: -0.875px;
+}
+.overlapRoute::before { inset-block: 0 50%; inset-inline-start: 50%; }
+.overlapRoute::after {
+  inset-block: calc(50% - 0.875px) 0;
+  inset-inline-start: var(--route-target);
+  transition: inset-inline-start 220ms ease;
+}
+.overlapRoute span {
+  inset-block-start: calc(50% - 0.875px);
+  inset-inline-start: min(50%, var(--route-target));
+  inset-inline-end: calc(100% - max(50%, var(--route-target)));
+  block-size: 1.75px;
+  transition: inset-inline-start 220ms ease, inset-inline-end 220ms ease;
+}
+.overlapDetails {
+  background: linear-gradient(var(--route-out-color), var(--route-out-color)) center / 1.75px 100% no-repeat;
+}
+.overlapDetails summary {
+  inline-size: fit-content;
+  padding: 0.4rem 0.3rem;
+  color: var(--muted-foreground);
+  background: var(--background);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.overlapCards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.3rem;
+  padding-block-end: 0.3rem;
+  background: var(--background);
+}
+.nowLine {
+  position: absolute;
+  z-index: 1;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.nowLine {
+  inset-inline: 0;
+  border-block-start: 1px solid var(--now-line-color);
+}
 .block {
+  --card-radius: var(--radius-lg);
+  --card-tint: 11%;
+  --card-edge: color-mix(in oklab, var(--activity-color) 58%, var(--border));
+  --list-color: var(--activity-color);
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: var(--activity-height, 38px);
-  --card-tint: 12%;
-  --list-color: var(--activity-color);
-  border: 1px solid color-mix(in oklab, var(--activity-color) 33%, var(--border));
+  min-height: max(3.125rem, var(--activity-height, 38px));
+  border: 1px solid var(--card-edge);
   border-inline-start: 3px solid var(--activity-color);
-  border-radius: var(--radius-lg);
-  background: linear-gradient(155deg,
-    color-mix(in oklab, var(--activity-color) calc(var(--card-tint) + 4%), var(--background)),
-    color-mix(in oklab, var(--activity-color) var(--card-tint), var(--background)));
-  box-shadow: inset 0 1px color-mix(in oklab, white 13%, transparent),
-    0 2px 5px -3px color-mix(in oklab, var(--activity-color) 46%, transparent);
-  transition: box-shadow 150ms, border-color 150ms, min-height 180ms ease, transform 150ms, opacity 150ms;
+  border-radius: var(--card-radius);
+  background-color: color-mix(in oklab, var(--activity-color) var(--card-tint), var(--background));
+  box-shadow: inset 0 1px color-mix(in oklab, white 12%, transparent),
+    0 2px 4px -3px color-mix(in oklab, var(--activity-color) 48%, transparent);
+  transition: box-shadow 150ms, background-color 150ms, border-color 150ms, opacity 150ms;
 }
-.block:hover, .block:focus-within {
-  --card-tint: 17%;
+.block:is(:hover, :focus-within) {
   box-shadow: inset 0 1px color-mix(in oklab, white 18%, transparent),
-    0 4px 8px -4px color-mix(in oklab, var(--activity-color) 53%, transparent);
-  transform: translateY(-1px);
+    0 2px 7px -3px color-mix(in oklab, var(--activity-color) 52%, transparent);
 }
-.block:active { transform: translateY(0); }
-.block[data-phase="past"] { opacity: 0.73; }
-.block[data-phase="past"]:focus-within, .block[data-phase="past"]:hover { opacity: 1; }
-.block[data-phase="current"] {
-  --card-tint: 22%;
-  border-color: color-mix(in oklab, var(--activity-color) 65%, var(--border));
+.block:is([data-phase="past"], [data-completed]) {
+  --card-tint: 6%;
+  --card-edge: color-mix(in oklab, var(--activity-color) 40%, var(--border));
+  border-inline-start-color: color-mix(in oklab, var(--activity-color) 68%, var(--border));
+}
+.block[data-phase="current"] { --card-tint: 15%; }
+.block[data-phase="current"]:not([data-completed])::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  block-size: var(--elapsed-progress, 0%);
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--background) 62%, transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 7px), transparent);
+  pointer-events: none;
+}
+.block[data-missed] { border-inline-end-color: color-mix(in oklab, var(--destructive) 43%, var(--border)); }
+.block[data-draggable] { cursor: grab; user-select: none; }
+.block[data-draggable]:active, .block[data-dragging] { cursor: grabbing; }
+.block[data-dragging] { opacity: 0.46; }
+.block[data-arriving] { animation: seat-card 230ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+@keyframes seat-card {
+  from { clip-path: inset(27% 0 round var(--card-radius)); opacity: 0.45; }
+  to { clip-path: inset(0 round var(--card-radius)); opacity: 1; }
 }
 .eventButton {
   display: flex;
@@ -216,23 +380,97 @@
   justify-content: center;
   width: 100%;
   min-width: 0;
-  padding: 0.35rem 0.65rem;
+  padding: 0.3rem 0.65rem;
   text-align: start;
   border-radius: inherit;
-  cursor: pointer;
 }
-.block :global(.planomy-calendar-block-content) { height: auto; padding: 0.15rem 0.25rem; }
-.block :global(.planomy-calendar-block-title) { white-space: normal; overflow: visible; }
-.block :global(.planomy-calendar-block-title > :last-child) { white-space: normal; overflow-wrap: anywhere; }
-.scheduledTask {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.block[data-draggable] .eventButton,
+.block[data-draggable] :global(.planomy-calendar-block-title button) { cursor: grab; }
+.block[data-dragging] .eventButton,
+.block[data-dragging] :global(.planomy-calendar-block-title button) { cursor: grabbing; }
+.scheduledEvent, .scheduledTask {
+  display: flex;
   flex: 1;
-  min-height: 2.125rem;
-  align-items: center;
-  gap: 0.35rem;
-  padding-inline: 0.35rem;
+  min-width: 0;
 }
+.scheduledTask { align-items: center; gap: 0.2rem; padding-inline: 0.5rem 0.3rem; }
+.scheduledEvent { align-items: stretch; }
+.activityContent { display: flex; flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 0.1rem; padding-block: 0.2rem; }
+.activityHeading { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+.activityHeading > :global(.planomy-calendar-block-content) { flex: 1; }
+.activityTime {
+  flex: none;
+  order: 1;
+  color: color-mix(in oklab, var(--muted-foreground) 78%, transparent);
+  font-size: 0.68rem;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.activityDuration {
+  padding-inline-start: 0.72rem;
+  color: color-mix(in oklab, var(--muted-foreground) 64%, transparent);
+  font-size: 0.65rem;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.eventButton > .activityDuration { padding-inline-start: 0.2rem; }
+.activityMenu { flex: none; align-self: center; margin-inline-end: 0.2rem; }
+.scheduledTask .activityMenu { margin-inline: auto 0; }
+.inlineTitle {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 0.1rem;
+}
+.inlineTitle input { height: 2rem; min-width: 0; flex: 1; padding-inline: 0.45rem; font-size: 0.8rem; }
+.inlineTitle button { width: 1.85rem; height: 1.85rem; }
+.resizeStart, .resizeEnd {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  width: min(4.5rem, 28%);
+  height: 0.875rem;
+  translate: -50%;
+  border-radius: 0.3rem;
+  background: transparent;
+  cursor: ns-resize;
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+  transition: opacity 140ms ease;
+}
+.resizeStart { top: 0; }
+.resizeEnd { bottom: 0; }
+.resizeStart::after, .resizeEnd::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 1.1rem;
+  height: 2px;
+  translate: -50%;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--activity-color) 58%, var(--foreground));
+}
+.resizeStart::after { top: 3px; }
+.resizeEnd::after { bottom: 3px; }
+.block:hover :is(.resizeStart, .resizeEnd),
+.block:focus-within :is(.resizeStart, .resizeEnd) { opacity: 1; pointer-events: auto; }
+.resizeStart:focus-visible, .resizeEnd:focus-visible { outline: 2px solid var(--ring); }
+.block :global(.planomy-calendar-block-content) { height: auto; min-width: 0; padding: 0.15rem 0.25rem; }
+.block :global(.planomy-calendar-block-title) { font-size: 0.85rem; line-height: 1.22; white-space: normal; }
+.block :global(.planomy-calendar-block-title > :last-child) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.block[data-compact] :global(.planomy-calendar-block-title > :last-child) { -webkit-line-clamp: 1; }
 .metadata { min-width: 0; padding: 0.125rem 0.875rem 0.45rem; color: var(--muted-foreground); font-size: 0.72rem; }
 .eventButton .metadata { padding-inline: 0.25rem; padding-bottom: 0; }
 .metadataLine { display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; }
@@ -245,85 +483,359 @@
   border-color: var(--list-color);
   background: color-mix(in oklab, var(--list-color) 10%, var(--background));
 }
-.scheduledTask :global(button.planomy-scheduled-task-marker[aria-pressed='true']) {
-  background: var(--list-color);
+.scheduledTask :global(button.planomy-scheduled-task-marker[aria-pressed='true']) { background: var(--list-color); }
+
+@media (min-width: 48rem) {
+  .block[data-activity-id], .allDay .block { --card-radius: var(--radius-md); }
+  .block[data-activity-id] {
+    --card-tint: 10%;
+    --stub-tint: 8%;
+    --card-edge: color-mix(in oklab, var(--activity-color) 49%, var(--border));
+    --card-seam: color-mix(in oklab, var(--activity-color) 36%, var(--border));
+    --stub-width: clamp(4.125rem, 19%, 6.25rem);
+    border: 1px solid var(--card-edge);
+    box-shadow: none;
+  }
+  .block[data-activity-id]:is(:hover, :focus-within) {
+    --card-edge: color-mix(in oklab, var(--activity-color) 61%, var(--border));
+    box-shadow: none;
+  }
+  .block[data-activity-id][data-phase="current"] { --card-tint: 15%; }
+  .block[data-activity-id]:is([data-phase="past"], [data-completed]) {
+    --card-tint: 5%;
+    --stub-tint: 5%;
+    --card-edge: color-mix(in oklab, var(--activity-color) 34%, var(--border));
+    --card-seam: color-mix(in oklab, var(--activity-color) 25%, var(--border));
+    border-inline-start-color: var(--card-edge);
+  }
+  .block[data-phase="past"] {
+    --stub-tint: 0%;
+    background: transparent;
+    box-shadow: none;
+  }
+  .block[data-activity-id][data-kind="event"] :is(.resizeStart, .resizeEnd) {
+    inset-inline: 0;
+    inline-size: auto;
+    block-size: 7px;
+    translate: none;
+  }
+
+  .scheduledEvent, .scheduledTask {
+    container: commitment / size;
+    align-items: stretch;
+    min-height: 0;
+    padding: 0;
+  }
+  .scheduledEvent .eventButton, .scheduledTask .activityContent {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--stub-width);
+    align-items: stretch;
+    min-block-size: 0;
+    padding: 0;
+  }
+  .activityMain {
+    display: flex;
+    min-inline-size: 0;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0.2rem;
+    padding: 0.15rem 0.55rem 0.15rem 0.65rem;
+  }
+  .activityMain:only-child {
+    grid-column: 1 / -1;
+    padding-inline-end: 1.6rem;
+  }
+  .activityMain .activityHeading {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.12rem;
+  }
+  .activityMain .activityHeading > :global(.planomy-calendar-block-content) { padding: 0; }
+  .activityMain :global(.planomy-calendar-block-title) { gap: 0.34rem; overflow: visible; }
+  .activityMain :global(.planomy-calendar-block-title > :last-child) {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .activityMain :global(.planomy-calendar-block-title button:focus-visible) { outline-offset: -2px; }
+  .activityMain .activityHeading .activityTime {
+    order: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted-foreground);
+    font-size: 0.72rem;
+    line-height: 1;
+  }
+  .activityTime > time { color: var(--foreground); font-weight: 680; }
+  .activityEnd { margin-inline-start: 0.2rem; }
+  .activityEnd > time { margin-inline-start: 0.2rem; }
+  .activityMain .metadata { display: none; padding: 0; }
+  .scheduledEvent .eventButton:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  .scheduledEvent .inlineTitle, .scheduledTask .inlineTitle { padding-inline: 0.35rem; }
+
+  .scheduledEvent .activityDuration, .scheduledTask .activityDuration {
+    position: relative;
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    min-inline-size: 0;
+    border-start-end-radius: calc(var(--card-radius) - 1px);
+    border-end-end-radius: calc(var(--card-radius) - 1px);
+    background-color: color-mix(in oklab, var(--stub-color, var(--activity-color)) var(--stub-tint), transparent);
+    padding-inline: 0.125rem;
+    color: color-mix(in oklab, var(--foreground) 82%, var(--activity-color));
+    font-family: var(--font-mono, monospace);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1;
+  }
+  .scheduledEvent .activityDuration { border-inline-start: 1px solid var(--card-seam); }
+  .scheduledTask .activityDuration {
+    background-image: repeating-linear-gradient(to bottom, var(--card-seam) 0 2px, transparent 2px 5px);
+    background-size: 1px 100%;
+    background-repeat: no-repeat;
+  }
+  .scheduledTask:dir(rtl) .activityDuration { background-position: right top; }
+  .scheduledTask .activityDuration::before, .scheduledTask .activityDuration::after {
+    position: absolute;
+    z-index: 1;
+    inset-inline-start: -3px;
+    inline-size: 7px;
+    block-size: 4px;
+    border: 1px solid var(--card-edge);
+    background: var(--background);
+    pointer-events: none;
+    content: '';
+  }
+  .scheduledTask .activityDuration::before {
+    inset-block-start: -1px;
+    border-block-start: 0;
+    border-radius: 0 0 6px 6px;
+  }
+  .scheduledTask .activityDuration::after {
+    inset-block-end: -1px;
+    border-block-end: 0;
+    border-radius: 6px 6px 0 0;
+  }
+  .durationReadout { white-space: nowrap; }
+  .scheduledEvent .activityMenu, .scheduledTask .activityMenu {
+    position: absolute;
+    z-index: 2;
+    inset-block-start: 0.125rem;
+    inset-inline-end: 0.13rem;
+    inline-size: 1.05rem;
+    block-size: 1rem;
+    margin: 0;
+  }
+  .activityMenu svg { inline-size: 0.85rem; }
+  .scheduledTask :global(button.planomy-scheduled-task-marker) {
+    inline-size: 0.97rem;
+    block-size: 0.97rem;
+    margin: 0;
+    border-color: color-mix(in oklab, var(--list-color) 70%, var(--foreground));
+    box-shadow: inset 0 1px 2px #0004;
+    transition: scale 120ms ease, box-shadow 120ms ease, background-color 140ms ease;
+  }
+  .scheduledTask :global(button.planomy-scheduled-task-marker:active) {
+    scale: 0.88;
+    box-shadow: inset 0 2px 3px #0006;
+  }
+  .scheduledTask :global(button.planomy-scheduled-task-marker[aria-pressed='true']) {
+    background: color-mix(in oklab, var(--list-color) 32%, var(--background));
+    color: var(--foreground);
+    border-color: var(--card-edge);
+    transform: none;
+    scale: 0.95;
+  }
+  .scheduledTask :global(button.planomy-scheduled-task-marker svg) { inline-size: 0.65rem; block-size: 0.65rem; }
+  .block[data-draggable] .scheduledTask :global(button.planomy-scheduled-task-marker:hover) { cursor: pointer; }
+
+  @container commitment (width < 12rem) {
+    .scheduledEvent .eventButton, .scheduledTask .activityContent { grid-template-columns: minmax(0, 1fr) 3.3rem; }
+    .scheduledEvent .activityDuration, .scheduledTask .activityDuration { font-size: 0.6875rem; }
+    .activityMain { padding-inline: 0.36rem; }
+    .activityMain .activityHeading .activityTime { font-size: 0.68rem; }
+    .activityEnd { margin-inline-start: 0.1rem; }
+    .activityEnd > time { margin-inline-start: 0.1rem; }
+  }
+  @container commitment (width < 10.5rem) {
+    .activityTime[data-time-format="12h"] .activityEnd {
+      position: absolute;
+      clip-path: inset(50%);
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+    }
+  }
+  @container commitment (height >= 60px) {
+    .activityMain { justify-content: flex-start; padding-block-start: 0.55rem; }
+    .activityMain .activityHeading { gap: 0.28rem; }
+  }
+  @container commitment (height >= 80px) and (width >= 13rem) {
+    .activityMain .metadata { display: block; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .scheduledTask :global(button.planomy-scheduled-task-marker:is(:active, [aria-pressed='true'])) { scale: 1; }
+  }
 }
-.scheduledTask[data-dragging="true"] { opacity: 0.45; }
-.grip { cursor: grab; touch-action: none; color: var(--muted-foreground); padding-block: 0.5rem; }
-.grip:disabled { opacity: 0.4; }
+
 .gap {
   position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: var(--gap-height, 20px);
-  padding-inline: 0.5rem;
-  color: var(--muted-foreground);
-  transition: min-height 170ms ease, background-color 160ms ease, opacity 180ms ease, translate 180ms ease;
+  min-width: 0;
+  border-radius: 0.4rem;
 }
-.gap[data-phase="past"] { color: color-mix(in oklab, var(--muted-foreground) 79%, var(--background)); }
-.gap[data-phase="current"] .gapAction { font-weight: 570; }
-.gapAction {
+.gap[data-over="true"] { background-color: color-mix(in oklab, var(--primary) 5%, transparent); }
+@media (pointer: fine) {
+  .gap:not([data-empty]) { cursor: crosshair; }
+}
+.thread {
+  --thread-middle: color-mix(in oklab, var(--thread-from), var(--thread-to));
+  --thread-recoil: 0px;
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 3px;
-  white-space: nowrap;
-  font-size: 0.72rem;
-  line-height: 1.1rem;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: opacity 180ms ease, translate 180ms ease, visibility 0s linear 180ms;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
-.gapAction::after { position: absolute; content: ''; inset: -3px -8px; }
-.gapAction:hover, .gapAction:focus-visible { color: var(--foreground); }
-.gapAction:hover span { text-decoration: underline; text-underline-offset: 3px; }
-.gapAction svg { width: 14px; height: 14px; flex: none; }
-.gap[data-drop-ready="true"]::before {
+.threadFrom, .threadTo {
+  position: relative;
+  flex: 0 0 calc(var(--thread-height) / 2);
+  pointer-events: none;
+}
+.threadFrom::before, .threadTo::before {
   content: '';
   position: absolute;
-  pointer-events: none;
-  inset-inline-start: 0;
-  inset-block: 4px;
-  width: 2px;
-  border-radius: 2px;
-  background: color-mix(in oklab, var(--primary) 60%, transparent);
+  left: 50%;
+  width: 1.75px;
+  translate: -50%;
+  transition: inset-block-start 205ms cubic-bezier(0.2, 0.85, 0.32, 1.19),
+    inset-block-end 205ms cubic-bezier(0.2, 0.85, 0.32, 1.19);
 }
-.gap[data-over="true"] {
-  min-height: max(38px, var(--gap-height));
-  color: var(--primary);
-  background-color: color-mix(in oklab, var(--primary) 4%, transparent);
+.threadFrom::before {
+  inset-block: 0 var(--thread-recoil);
+  background: linear-gradient(in oklab, var(--thread-from), var(--thread-middle));
+  mask-image: linear-gradient(to bottom, #000a 0 var(--thread-elapsed-from), #000 var(--thread-elapsed-from));
 }
-.gap[data-empty] {
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.625rem;
-  padding: 1.25rem 0.875rem;
+.threadTo::before {
+  inset-block: var(--thread-recoil) 0;
+  background: linear-gradient(in oklab, var(--thread-middle), var(--thread-to));
+  mask-image: linear-gradient(to bottom, #000a 0 var(--thread-elapsed-to), #000 var(--thread-elapsed-to));
 }
-.emptyState {
+.thread[data-open] { --thread-recoil: 7px; }
+.threadAction, .threadLabel {
   position: absolute;
-  z-index: 3;
+  z-index: 1;
+  inset-block-start: 50%;
+  transition: opacity 130ms ease;
+}
+.threadAction {
+  display: grid;
+  place-items: center;
+  left: 50%;
+  translate: -50% -50%;
+  width: 44px;
+  height: min(44px, 100%);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.threadPlus {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid color-mix(in oklab, var(--thread-middle) 54%, var(--border));
+  border-radius: 50%;
+  color: var(--muted-foreground);
+  background: var(--background);
+  transition: color 140ms, background-color 140ms, scale 140ms;
+}
+.threadPlus svg { width: 11px; height: 11px; stroke-width: 1.8; }
+.threadAction:is(:hover, :focus-visible) .threadPlus { color: var(--foreground); background: var(--surface-hover); }
+.threadAction:focus-visible { outline: none; }
+.threadAction:focus-visible .threadPlus { outline: 2px solid var(--ring); outline-offset: 3px; }
+.threadAction:active .threadPlus { scale: 0.9; }
+.threadLabel {
+  inset-inline-start: calc(50% + 0.95rem);
+  max-width: calc(50% - 1rem);
+  translate: 0 -50%;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  text-wrap: balance;
+  pointer-events: none;
+}
+.gap[data-phase="past"] .threadLabel { color: color-mix(in oklab, var(--muted-foreground) 88%, var(--background)); }
+.thread[data-open] :is(.threadAction, .threadLabel),
+.track[data-dragging] .threadAction { opacity: 0; pointer-events: none; }
+@media (pointer: coarse) {
+  .thread[data-thread="gap"] :is(.threadFrom, .threadTo) { flex-basis: max(22px, var(--thread-height) / 2); }
+  .resizeStart, .resizeEnd { height: 1.125rem; }
+}
+.thread[data-short-tail] .threadTo { flex-basis: max(12px, calc(var(--thread-height) / 2 - 8px)); }
+
+.edgeAction {
+  --edge-direction: to bottom;
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 2rem;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+.gap[data-edge="later"] .edgeAction { --edge-direction: to top; }
+.edgeAction::before {
+  position: absolute;
   inset-block: 0;
-  inset-inline: calc(var(--time-column) + var(--timeline-gutter)) 0;
+  inset-inline-start: 50%;
+  inline-size: 1.75px;
+  margin-inline-start: -0.875px;
+  background: linear-gradient(var(--edge-direction), transparent, var(--thread-middle));
+  opacity: 0.55;
+  transition: opacity 160ms ease;
+  content: '';
+}
+.edgeAction .threadPlus {
+  position: relative;
+  opacity: 0.7;
+  transition: opacity 160ms ease, color 140ms ease, background-color 140ms ease;
+}
+.edgeLabel {
+  position: absolute;
+  inset-inline-start: calc(50% + 0.95rem);
+  max-inline-size: calc(50% - 1rem);
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+.edgeAction:focus-visible { outline: none; }
+.edgeAction:focus-visible .threadPlus { outline: 2px solid var(--ring); outline-offset: 3px; }
+.edgeAction:focus-visible :is(.threadPlus, .edgeLabel), .edgeAction:focus-visible::before { opacity: 1; }
+@media (hover: hover) {
+  .edgeAction:enabled:hover :is(.threadPlus, .edgeLabel), .edgeAction:enabled:hover::before { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .edgeAction { block-size: 2.75rem; }
+  .edgeAction .threadPlus { opacity: 1; }
+}
+.edgeAction:disabled { cursor: default; }
+.edgeAction[aria-expanded="true"] .threadPlus, .track[data-dragging] .edgeAction .threadPlus { opacity: 0; }
+
+.emptyState {
   display: flex;
+  min-block-size: 12rem;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 0.625rem;
-  opacity: 0;
-  visibility: hidden;
-  translate: 0 4px;
+  padding: 1rem 0.3rem;
   text-align: center;
-  pointer-events: none;
-  transition: opacity 180ms ease, translate 180ms ease, visibility 0s linear 180ms;
-}
-.track[data-empty] .emptyState {
-  opacity: 1;
-  visibility: visible;
-  translate: 0 0;
-  transition-delay: 0s;
 }
 .emptySprout {
   width: 2.75rem;
@@ -347,46 +859,110 @@
   color: var(--muted-foreground);
   font-size: 0.8125rem;
   font-weight: 500;
-  pointer-events: auto;
-}
-.track[data-empty][data-dragging] .emptyAction { pointer-events: none; }
-.gap[data-empty] .gapAction {
-  opacity: 0;
-  visibility: hidden;
-  translate: 0 3px;
-  pointer-events: none;
-}
-.gap[data-empty][data-over="true"] {
-  background-color: color-mix(in oklab, var(--primary) 5%, transparent);
-}
-.gap[data-empty] .dropPreview {
-  position: absolute;
-  z-index: 2;
-  inset-inline-end: 1rem;
-  inset-block-end: 0.75rem;
-}
-@media (prefers-reduced-motion: reduce) {
-  .track[data-empty] .rail {
-    animation: none;
-  }
-  .gap,
-  .emptyState,
-  .emptyAction,
-  .nowMarker {
-    transition: none;
-  }
 }
 .dropPreview {
+  position: absolute;
+  inset-block-end: 0.15rem;
+  inset-inline-end: 0.4rem;
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  font-size: 0.7rem;
+  color: var(--muted-foreground);
+  font-size: 0.67rem;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 .dropPreview svg { width: 12px; height: 12px; }
+.interactionPreview {
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: 0;
+  inset-inline-end: 0;
+  min-height: 2.75rem;
+  border: 1px solid color-mix(in oklab, var(--preview-color) 48%, var(--border));
+  border-inline-start: 3px solid var(--preview-color);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--preview-color) 9%, var(--background));
+  pointer-events: none;
+}
+.previewLabel {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.previewLabel span:last-child { color: var(--muted-foreground); }
+.capturePanel { min-width: 0; overflow: clip; padding-inline: 1px; }
+.inlineComposer {
+  min-width: 0;
+  margin-block: 2px;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid color-mix(in oklab, var(--preview-color) 47%, var(--border));
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--preview-color) 7%, var(--background));
+}
+.inlineComposer fieldset { display: grid; gap: 0.32rem; min-width: 0; }
+.inlineComposer:focus-within { border-color: color-mix(in oklab, var(--preview-color) 70%, var(--border)); }
+.composerSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.65rem;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.composerOptions, .timeAdjust, .durationAdjust { display: inline-flex; min-width: 0; align-items: center; gap: 0.25rem; }
+.timeAdjust > span, .durationAdjust > span { white-space: nowrap; }
+.captureStart {
+  min-width: 0;
+  max-width: 9.5rem;
+  min-height: 1.7rem;
+  padding-inline: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+  color: var(--foreground);
+  background: var(--background);
+}
+.durationAdjust button {
+  display: grid;
+  min-width: 1.55rem;
+  min-height: 1.65rem;
+  place-items: center;
+  border-radius: 0.3rem;
+  color: var(--foreground);
+}
+.durationAdjust button:hover:not(:disabled) { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+.composerSummary button:disabled { opacity: 0.43; cursor: default; }
+.composerSummary :is(button, select):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.composerRow { display: flex; min-width: 0; align-items: center; gap: 0.2rem; }
+.composerRow input { height: 2.15rem; min-width: 0; flex: 1; padding-inline: 0.5rem; background: var(--background); }
+.composerRow > button { flex: none; width: 1.9rem; height: 1.9rem; }
+.inlineColorTrigger { display: grid; flex: none; width: 1.9rem; height: 1.9rem; place-items: center; border-radius: 0.4rem; }
+.inlineColorTrigger:hover, .inlineColorTrigger:focus-visible { background: color-mix(in oklab, var(--foreground) 7%, transparent); outline: none; }
+.inlineColorTrigger:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.inlineColorTrigger > span, .inlineAutomaticColor > span:first-child, .inlineColorGrid button > span:first-child { background: var(--list-color); }
+.inlineColorTrigger > span { width: 1.05rem; height: 1.05rem; border: 2px solid var(--background); border-radius: 999px; box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 18%, transparent); }
+.inlineColorPopover { z-index: 50; width: 12rem; padding: 0.65rem; }
+.inlineAutomaticColor { display: flex; width: 100%; min-height: 2rem; align-items: center; gap: 0.55rem; padding: 0.25rem 0.4rem; border-radius: 0.35rem; text-align: left; font-size: 0.75rem; }
+.inlineAutomaticColor:hover, .inlineAutomaticColor:focus-visible, .inlineColorGrid button:hover, .inlineColorGrid button:focus-visible { background: color-mix(in oklab, var(--foreground) 7%, transparent); outline: none; }
+.inlineAutomaticColor > span:first-child { width: 0.8rem; height: 0.8rem; border-radius: 999px; }
+.inlineAutomaticColor svg { margin-inline-start: auto; }
+.inlineColorGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.2rem; margin-top: 0.25rem; }
+.inlineColorGrid button { position: relative; display: grid; min-height: 2rem; place-items: center; border-radius: 0.35rem; }
+.inlineColorGrid button > span:first-child { width: 1rem; height: 1rem; border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent); border-radius: 999px; }
+.inlineColorGrid button svg { position: absolute; width: 0.75rem; height: 0.75rem; color: var(--background); filter: drop-shadow(0 1px 1px color-mix(in oklab, var(--foreground) 35%, transparent)); }
+.composerKind { display: flex; flex: none; gap: 0.05rem; padding: 0.12rem; border-radius: 0.4rem; background: color-mix(in oklab, var(--foreground) 5%, transparent); }
+.composerKind button { padding: 0.22rem 0.4rem; border-radius: 0.3rem; color: var(--muted-foreground); font-size: 0.68rem; }
+.composerKind button[aria-pressed="true"] { color: var(--foreground); background: var(--background); box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 12%, transparent); }
 .anytime[data-drop-ready="true"] { outline: 1px dashed var(--primary); outline-offset: 3px; border-radius: var(--radius-lg); }
 .anytime[data-over="true"] { background: color-mix(in oklab, var(--primary) 10%, var(--background)); }
+.unscheduledDrop[data-drop-ready="true"] { outline: 1px dashed color-mix(in oklab, var(--primary) 60%, transparent); outline-offset: 3px; border-radius: 0.35rem; }
+.unscheduledDrop[data-over="true"] { background: color-mix(in oklab, var(--primary) 7%, transparent); }
 .anytime { scroll-margin-top: 4rem; }
 .taskRows { max-height: min(18rem, 35dvh); overflow: auto; scrollbar-width: thin; }
 .sectionDetails::details-content {
@@ -398,45 +974,165 @@
 .sectionDetails[open]::details-content { block-size: auto; }
 .dragOverlay { transform: scale(1.025); box-shadow: 0 8px 20px -8px color-mix(in oklab, var(--foreground) 40%, transparent); }
 @media (hover: hover) {
-  .secondaryControl { opacity: 0.32; transition: opacity 140ms; }
-  .block:hover .secondaryControl, .block:focus-within .secondaryControl { opacity: 1; }
+  .activityMenu { opacity: 0; pointer-events: none; transition: opacity 140ms; }
+  .block:hover .activityMenu, .block:focus-within .activityMenu { opacity: 1; pointer-events: auto; }
 }
 @container (min-width: 45rem) {
-  .workspace { --workspace-inline-gutter: 1.5rem; padding-inline: 1.5rem; }
-  .timeline { --time-column: 4.125rem; --timeline-gutter: 1.625rem; }
+  .allDay { grid-template-columns: 4.125rem minmax(0, 1fr); gap: 1.625rem; }
 }
-@container (min-width: 51rem) {
-  .workspace { min-height: 100%; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); gap: clamp(1.75rem, 3.2cqw, 3.5rem); padding-bottom: 0; }
-  .essentials { min-height: 0; }
-  .timelineScroll {
+@media (min-width: 48rem) {
+  .frame { flex: none; }
+  .shell { overflow: clip; }
+  .allDay > ul {
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+    max-block-size: 5rem;
+    gap: 0.25rem;
+  }
+  .allDay .block {
+    min-block-size: 0;
+    border-inline-start-width: 1px;
+    box-shadow: none;
+  }
+  .allDay .eventButton { padding: 0.3rem 0.5rem; }
+  .allDay .eventButton:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  .allDay .eventButton :global(.planomy-calendar-block-content) { padding: 0; }
+  .allDay .eventButton :global(.planomy-calendar-block-title) { font-size: 0.75rem; }
+  .allDay .eventButton :global(.planomy-calendar-block-title > span) {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .workspace {
+    height: 100%;
+    min-height: 0;
+    padding-block-end: 0;
+    grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: clamp(1.75rem, 3.2cqw, 3.5rem);
+  }
+  .primary { min-height: 0; }
+  .primary > :not(.timelineViewport) { flex-shrink: 0; }
+  .timelineViewport {
     display: flex;
-    flex: 1 0 auto;
+    flex: 1 1 0;
+    min-block-size: 0;
+  }
+  .timelineScroll {
+    --agenda-end-space: calc(var(--workspace-dock-clearance, 0px) + 0.75rem);
+    display: flex;
+    flex: 1 1 0;
     flex-direction: column;
     min-block-size: 0;
     max-height: none;
     overflow: auto;
-    scrollbar-gutter: stable;
-    padding: 0 0.4rem 2rem 0;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding-inline-end: 0.4rem;
+    scroll-padding-block-end: var(--agenda-end-space);
   }
+  .timelineScroll > .timelineEndSpace {
+    display: block;
+    flex: 0 0 var(--agenda-end-space);
+    pointer-events: none;
+  }
+  .timelineScroll::before, .timelineScroll::after {
+    --timeline-fade-size: 1rem;
+    content: '';
+    position: sticky;
+    z-index: 4;
+    display: block;
+    flex: 0 0 var(--timeline-fade-size);
+    block-size: var(--timeline-fade-size);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease;
+  }
+  .timelineScroll::before {
+    inset-block-start: 0;
+    margin-block-end: calc(-1 * var(--timeline-fade-size));
+    background: linear-gradient(to bottom, var(--background), transparent);
+  }
+  .timelineScroll::after {
+    inset-block-end: 0;
+    margin-block-start: calc(-1 * var(--timeline-fade-size));
+    background: linear-gradient(to top, var(--background), transparent);
+  }
+  .timelineScroll[data-scroll-top='false']::before { opacity: 1; }
+  .timelineScroll[data-scroll-bottom='false']::after { opacity: 1; }
+  .timelineScroll::-webkit-scrollbar { display: none; }
+  .timelineScroll:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   .timelineScroll[data-empty] { overflow: auto; }
-  .timelineScroll > .timeline,
-  .timelineScroll > .timeline > .track {
+  .timelineScroll > .track {
+    --hour-gutter: 3.125rem;
     display: flex;
     flex: 1 0 auto;
     flex-direction: column;
+  }
+  .timelineScroll > .track:not([data-empty]) { padding-inline-start: var(--hour-gutter); }
+  .track:not([data-empty]) > :is(.nowLine, .interactionPreview) { inset-inline-start: var(--hour-gutter); }
+  .hourRail {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 0;
+    inset-inline: 0 auto;
+    inline-size: var(--hour-gutter);
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+  .hourMarker {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    translate: 0 -50%;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.65rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .hourMarker::after {
+    content: '';
+    inline-size: 0.4rem;
+    border-block-start: 1px solid currentColor;
+    opacity: 0.55;
+  }
+  .timelineScroll:not([data-empty]) > .track { min-block-size: max(0px, calc(100% - var(--agenda-end-space))); }
+  .timelineScroll > .track > :is(.segment, .overlapCluster) { flex: none; }
+  .essentials {
+    /* Leave room around the column for lifted notes even when this column has to scroll. */
+    --notes-overhang: min(1.25rem, var(--workspace-horizontal-padding));
     min-block-size: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    margin-inline: calc(0.25rem - var(--notes-overhang));
+    padding-inline: var(--notes-overhang);
+    margin-block-start: -0.75rem;
+    padding-block-start: 0.75rem;
+    padding-block-end: calc(var(--workspace-dock-clearance, 0px) + clamp(1.5rem, 3dvh, 2rem));
   }
-  .timelineScroll > .timeline > .track > .segment {
-    flex-grow: var(--gap-grow, 0);
-    flex-shrink: 0;
-    align-items: stretch;
+  .essentialsTasks {
+    flex: 1 1 auto;
+    min-block-size: 5rem;
+    overflow: auto;
+    scrollbar-width: thin;
   }
-  .timelineScroll > .timeline > .track > .busySegment { flex: none; }
-  .essentials { overflow: visible; padding-inline: 0.25rem; }
-  .essentialsTasks { flex: 1; min-block-size: 0; overflow: auto; scrollbar-width: thin; padding-block-end: 2rem; }
-  .anytimeJump { display: none; }
+  .taskRows { max-height: none; overflow: visible; }
+}
+@media (min-width: 48rem) and (max-height: 40rem) {
+  .workspace {
+    --workspace-vertical-padding: clamp(0.75rem, 3dvh, 2rem);
+    padding-block: var(--workspace-vertical-padding) 0;
+  }
+  .allDay > ul { max-height: 16dvh; }
+}
+@media (forced-colors: active) {
+  .threadFrom::before, .threadTo::before, .edgeAction::before { background: GrayText; forced-color-adjust: none; }
+  .threadPlus { border-color: ButtonText; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .timeline, .timeline *, .week *, .anytime *, .sectionDetails::details-content { animation: none !important; transition: none !important; }
-  .dragOverlay, .block:hover, .block:focus-within { transform: none; }
+  .dateNavigation *, .datePickerContent, .datePickerContent *,
+  .timeline *, .timeline *::before, .timeline *::after,
+  .anytime *, .sectionDetails::details-content { animation: none !important; transition: none !important; }
+  .dragOverlay { transform: none; }
 }
