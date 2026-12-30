@@ -1,4 +1,4 @@
-import type { ListColor } from '@/lib/list-colors'
+import type { ItemColorSource, ListColor } from '@/lib/list-colors'
 
 export interface ListSummary {
   id: string
@@ -23,6 +23,8 @@ export interface Task {
   focused: boolean
   stashed: boolean
   recurrence_rule?: RecurrenceRule | null
+  color?: ListColor | null
+  color_source?: ItemColorSource | null
 }
 
 export interface CategorySummary {
@@ -167,6 +169,7 @@ export interface CalendarEvent {
   category_id?: string | null
   category?: CategorySummary | null
   color?: ListColor | null
+  color_source?: ItemColorSource | null
   title: string
   description: string | null
   location: string | null
@@ -193,10 +196,12 @@ export interface CalendarEventWithList extends CalendarEvent {
 }
 
 type EventOrganizationInput = {
+  id?: string
   title: string
   listId: string | null
   categoryId?: string | null
   color?: ListColor | null
+  colorSource?: ItemColorSource | null
   showInUpcoming?: boolean
   description?: string
   location?: string
@@ -238,6 +243,7 @@ export interface EventOccurrenceException {
   category_id?: string | null
   category?: CategorySummary | null
   color?: ListColor | null
+  color_source?: ItemColorSource | null
   all_day: boolean | null
   starts_at: string | null
   ends_at: string | null
@@ -249,6 +255,7 @@ export interface EventOccurrenceException {
 }
 
 export interface CreateTaskInput {
+  id?: string
   title: string
   notes: string
   listId: string | null
@@ -257,6 +264,8 @@ export interface CreateTaskInput {
   dueTime: string | null
   focused: boolean
   repeatRule?: RecurrenceRule | null
+  color?: ListColor | null
+  colorSource?: ItemColorSource | null
 }
 
 export interface UpdateTaskInput extends CreateTaskInput {

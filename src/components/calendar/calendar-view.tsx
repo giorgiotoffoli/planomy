@@ -13,7 +13,7 @@ import dayGridPlugin from '@fullcalendar/daygrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import { toast } from 'sonner'
-import { isListColor, listColorCssValue, resolveEventColor, resolveInheritedColor } from '@/lib/list-colors'
+import { isListColor, listColorCssValue, resolveTimelineColor } from '@/lib/list-colors'
 import {
   isTaskDeadlineOverdue,
   isCalendarEventPast,
@@ -42,6 +42,7 @@ import {
   updateEventTiming,
 } from '@/components/events/actions'
 import { notifyEventsChanged } from '@/components/events/mutations'
+import { clientMutationQueue } from '@/lib/client-mutation-queue'
 import { useCalendarPreferences } from '@/components/settings/calendar-preferences-provider'
 import { formatTime } from '@/lib/calendar-preferences'
 import EventDialog from '@/components/events/event-dialog'
@@ -334,7 +335,6 @@ export default function CalendarView({
   } | null>(null)
   const [taskTimingScopeOpen, setTaskTimingScopeOpen] = useState(false)
   const [taskTimingSaving, setTaskTimingSaving] = useState(false)
-  const [busyEventIds, setBusyEventIds] = useState<Set<string>>(() => new Set())
   const [now, setNow] = useState(() => new Date())
   const suppressTaskClickRef = useRef(false)
   const initialScrollApplied = useRef(false)
@@ -424,7 +424,7 @@ export default function CalendarView({
         }
       }
       if (item.kind === 'scheduled-task') {
-        const interactive = interactiveTimeGrid && !busyTaskIds.has(item.task.id)
+        const interactive = interactiveTimeGrid
         return {
           id: item.id,
           title: item.task.title,
@@ -447,7 +447,7 @@ export default function CalendarView({
           ? item.event.ends_on ?? undefined
           : item.event.ends_at ?? undefined,
         allDay: item.event.all_day,
-        editable: !busyEventIds.has(item.event.source_event_id ?? item.event.id),
+        editable: true,
         startEditable: true,
         durationEditable: true,
         extendedProps: { kind: item.kind },
@@ -472,7 +472,7 @@ export default function CalendarView({
       })
     }
     return events
-  }, [busyEventIds, busyTaskIds, calendarItems, draft, interactiveTimeGrid, lists, savingDraft])
+  }, [calendarItems, draft, interactiveTimeGrid, lists, savingDraft])
 
   async function createDraft(input: QuickCreateInput) {
     if (submittingDraft.current) return false
@@ -496,35 +496,69 @@ export default function CalendarView({
   ) {
     const event = item.event
     const sourceId = event.source_event_id ?? event.id
-    const busyId = sourceId
-    setBusyEventIds((current) => new Set(current).add(busyId))
-    try {
-      if (allDay) {
-        const startsOn = localDateKey(start)
-        const endsOn = localDateKey(end ?? new Date(start.getTime() + 86_400_000))
-        await updateEventTiming(sourceId, event.occurrence_key ?? null, {
+    const timing = allDay
+      ? {
           allDay: true,
-          startsOn,
-          endsOn,
-        }, scope)
-      } else {
-        await updateEventTiming(sourceId, event.occurrence_key ?? null, {
+          sourceStartsAt: event.starts_at,
+          sourceStartsOn: event.starts_on,
+          startsOn: localDateKey(start),
+          endsOn: localDateKey(end ?? new Date(start.getTime() + 86_400_000)),
+        }
+      : {
           allDay: false,
+          sourceStartsAt: event.starts_at,
+          sourceStartsOn: event.starts_on,
           startsAt: start.toISOString(),
           endsAt: preservePoint && event.ends_at === null ? null : end?.toISOString() ?? null,
-        }, scope)
-      }
-      notifyEventsChanged()
+        }
+    const visualChange = {
+      eventId: event.id,
+      sourceEventId: sourceId,
+      occurrenceKey: event.occurrence_key ?? null,
+      scope,
+      timing,
+    } as const
+    const rollbackTiming = {
+      allDay: event.all_day,
+      sourceStartsAt: timing.startsAt ?? null,
+      sourceStartsOn: timing.startsOn ?? null,
+      startsAt: event.starts_at,
+      endsAt: event.ends_at,
+      startsOn: event.starts_on,
+      endsOn: event.ends_on,
+    } as const
+    notifyEventsChanged({ ...visualChange, phase: 'optimistic' })
+    try {
+      await clientMutationQueue.enqueue(`event:${sourceId}`, {
+        rollback: () => notifyEventsChanged({
+          ...visualChange,
+          timing: rollbackTiming,
+          phase: 'rollback',
+        }),
+        persist: async () => {
+          if (allDay) {
+            await updateEventTiming(sourceId, event.occurrence_key ?? null, {
+              allDay: true,
+              startsOn: timing.startsOn!,
+              endsOn: timing.endsOn!,
+            }, scope)
+          } else {
+            await updateEventTiming(sourceId, event.occurrence_key ?? null, {
+              allDay: false,
+              startsAt: timing.startsAt!,
+              endsAt: timing.endsAt ?? null,
+            }, scope)
+          }
+          notifyEventsChanged({ ...visualChange, phase: 'committed' })
+        },
+        onFailure: (cause) => toast.error(cause instanceof Error ? cause.message : 'Event time could not be saved.'),
+        fields: ['starts_at', 'ends_at', 'starts_on', 'ends_on', 'all_day'],
+      })
       return true
     } catch (cause) {
+      notifyEventsChanged({ ...visualChange, timing: rollbackTiming, phase: 'rollback' })
       toast.error(cause instanceof Error ? cause.message : 'Event time could not be saved.')
       return false
-    } finally {
-      setBusyEventIds((current) => {
-        const next = new Set(current)
-        next.delete(busyId)
-        return next
-      })
     }
   }
 
@@ -586,28 +620,101 @@ export default function CalendarView({
     setDeleteSaving(true)
     try {
       if (item.kind === 'event') {
-        if (item.event.occurrence_key && item.event.source_event_id) {
-          await deleteEventOccurrenceWithScope(
-            item.event.source_event_id,
-            item.event.occurrence_key,
-            scope,
-          )
-        } else {
-          await deleteEvent(item.event.id)
+        const sourceId = item.event.source_event_id ?? item.event.id
+        const change = {
+          eventId: item.event.id,
+          sourceEventId: sourceId,
+          occurrenceKey: item.event.occurrence_key ?? null,
+          scope,
+          operation: 'delete' as const,
         }
-        notifyEventsChanged()
+        notifyEventsChanged({ ...change, phase: 'optimistic' })
+        let persisted = false
+        await clientMutationQueue.enqueue(`event:${sourceId}`, {
+          rollback: () => {
+            if (scope === 'this') {
+              notifyEventsChanged({
+                eventId: item.event.id,
+                sourceEventId: sourceId,
+                occurrenceKey: item.event.occurrence_key ?? null,
+                scope: 'this',
+                operation: 'upsert',
+                event: item.event,
+                phase: 'rollback',
+              })
+            }
+            notifyEventsChanged()
+          },
+          persist: async () => {
+            if (item.event.occurrence_key && item.event.source_event_id) {
+              await deleteEventOccurrenceWithScope(item.event.source_event_id, item.event.occurrence_key, scope)
+            } else {
+              await deleteEvent(item.event.id)
+            }
+            persisted = true
+            notifyEventsChanged({ ...change, phase: 'committed' })
+          },
+          onFailure: (cause) => toast.error(cause instanceof Error ? cause.message : 'Event could not be deleted.'),
+          fields: ['*'],
+        })
+        if (!persisted) return
         toast.success('Event deleted')
       } else if (
         item.kind === 'scheduled-task' &&
         item.occurrenceId &&
         item.task.recurrence_rule
       ) {
-        await deleteTaskOccurrenceWithScope(item.task.id, item.occurrenceId, scope)
-        notifyTasksChanged()
+        const change = {
+          taskId: item.task.id,
+          operation: 'delete' as const,
+          occurrenceId: item.occurrenceId,
+          scope,
+        }
+        notifyTasksChanged({ ...change, phase: 'optimistic' })
+        let persisted = false
+        await clientMutationQueue.enqueue(`task:${item.task.id}`, {
+          rollback: () => {
+            notifyTasksChanged({
+              taskId: item.task.id,
+              operation: 'upsert',
+              task: item.task,
+              phase: 'rollback',
+            })
+            notifyTasksChanged()
+          },
+          persist: async () => {
+            await deleteTaskOccurrenceWithScope(item.task.id, item.occurrenceId!, scope)
+            persisted = true
+            notifyTasksChanged({ ...change, phase: 'committed' })
+          },
+          onFailure: (cause) => toast.error(cause instanceof Error ? cause.message : 'Task occurrence could not be deleted.'),
+          fields: ['*'],
+        })
+        if (!persisted) return
         toast.success('Task occurrence deleted')
       } else {
-        await deleteTask(item.task.id)
-        notifyTasksChanged()
+        const change = { taskId: item.task.id, operation: 'delete' as const }
+        notifyTasksChanged({ ...change, phase: 'optimistic' })
+        let persisted = false
+        await clientMutationQueue.enqueue(`task:${item.task.id}`, {
+          rollback: () => {
+            notifyTasksChanged({
+              taskId: item.task.id,
+              operation: 'upsert',
+              task: item.task,
+              phase: 'rollback',
+            })
+            notifyTasksChanged()
+          },
+          persist: async () => {
+            await deleteTask(item.task.id)
+            persisted = true
+            notifyTasksChanged({ ...change, phase: 'committed' })
+          },
+          onFailure: (cause) => toast.error(cause instanceof Error ? cause.message : 'Task could not be deleted.'),
+          fields: ['*'],
+        })
+        if (!persisted) return
         toast.success('Task deleted')
       }
       setPendingDelete(null)
@@ -841,6 +948,8 @@ export default function CalendarView({
             onTaskSelect(null)
             const startsAt = snapCreationStart(info.start)
             setDraft({
+              taskId: crypto.randomUUID(),
+              blockId: crypto.randomUUID(),
               startsAt,
               endsAt: info.end,
               anchor: anchorFromEvent(info.jsEvent, rootRef.current),
@@ -855,6 +964,8 @@ export default function CalendarView({
             clearCreationSurface()
             onTaskSelect(null)
             setDraft({
+              taskId: crypto.randomUUID(),
+              blockId: crypto.randomUUID(),
               startsAt: info.date,
               endsAt: new Date(info.date.getTime() + defaultSlotMinutes * MINUTE),
               anchor: anchorFromEvent(info.jsEvent, rootRef.current),
@@ -956,8 +1067,20 @@ export default function CalendarView({
             if (!item && !draftColor) return
             const color = item
               ? item.kind === 'event'
-                ? resolveEventColor(item.event.color, item.event.category?.color, item.event.list?.color)
-                : resolveInheritedColor(item.task.category?.color, item.task.list?.color)
+                ? resolveTimelineColor({
+                    itemColor: item.event.color,
+                    colorSource: item.event.color_source,
+                    categoryColor: item.event.category?.color,
+                    listColor: item.event.list?.color,
+                    identity: `event:${item.event.source_event_id ?? item.event.id}`,
+                  })
+                : resolveTimelineColor({
+                    itemColor: item.task.color,
+                    colorSource: item.task.color_source,
+                    categoryColor: item.task.category?.color,
+                    listColor: item.task.list?.color,
+                    identity: `task:${item.task.id}`,
+                  })
               : draftColor
             info.el.style.setProperty('--list-color', listColorCssValue(color))
             if (!item) return

@@ -1,3 +1,14 @@
+.workspace {
+  --workspace-dock-bottom: max(1.375rem, calc(env(safe-area-inset-bottom) + 0.5rem));
+}
+
+@media (min-width: 48rem) {
+  .workspace {
+    --workspace-dock-height: calc(3.1rem + 0.5rem + 2px);
+    --workspace-dock-clearance: calc(var(--workspace-dock-bottom) + var(--workspace-dock-height));
+  }
+}
+
 .dock {
   --glass-edge: color-mix(in oklab, var(--foreground) 13%, transparent);
   --glass-shine: color-mix(in oklab, white 58%, transparent);
@@ -5,7 +16,7 @@
   position: fixed;
   z-index: 30;
   inset-inline-start: 50%;
-  bottom: max(1.375rem, calc(env(safe-area-inset-bottom) + 0.5rem));
+  inset-block-end: var(--workspace-dock-bottom);
   translate: -50% 0;
   display: none;
   align-items: center;

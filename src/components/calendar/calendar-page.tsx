@@ -19,13 +19,14 @@ import {
 import {
   PLAN_TIME_CHANGED,
   notifyPlanTimeChanged,
+  planTimeMutationFromEvent,
   planTimeChangeOrigin,
 } from '@/components/agenda/mutations'
 import {
   createTask as createTaskAction,
-  deleteTask as deleteTaskAction,
   updateTaskCompleted as updateTaskCompletedAction,
 } from '@/components/tasks/actions'
+import { clientMutationQueue } from '@/lib/client-mutation-queue'
 import { updateTaskOccurrenceCompleted, updateTaskOccurrenceTimingWithScope } from '@/components/tasks/recurrence-actions'
 import { saveTimeBlock } from '@/components/agenda/actions'
 import { TaskEditDialog } from '@/components/tasks/task-item/task-edit/task-edit-dialog'
@@ -64,19 +65,24 @@ import { useCalendarPreferences } from '@/components/settings/calendar-preferenc
 import type { RecurrenceScope } from '@/lib/recurrence-scope'
 import type { TaskOccurrenceContext } from '@/components/tasks/task-form/task-occurrence-context'
 import {
+  calendarBlockInRange,
+  calendarEventInRange,
+  calendarTaskInRange,
   readCalendarSnapshot,
+  updateCalendarSnapshots,
   writeCalendarSnapshot,
 } from '@/lib/calendar-client-cache'
 import {
-  applyEventVisualMutation,
+  applyEventMutationToEvents,
+  applyPlanTimeMutation,
+  applyTaskMutationToBlocks,
+  applyTaskMutationToTasks,
   applyCategoryMutationToCategory,
   applyCategoryMutationToEvent,
   applyCategoryMutationToTask,
   applyListMutationToEvent,
   applyListMutationToList,
   applyListMutationToTask,
-  applyTaskVisualMutation,
-  eventMutationAppliesToScheduledTask,
 } from '@/lib/live-mutations'
 import { decryptTasks, decryptLists, decryptScheduledTasks, decryptEvents, decryptCategories } from './planner-data'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -312,6 +318,13 @@ export default function CalendarPage({
         })),
       )
       setEvents((current) => current.map((item) => applyListMutationToEvent(item, change)))
+      if (masterKey) updateCalendarSnapshots(masterKey, snapshot => ({
+        ...snapshot,
+        lists: snapshot.lists.map(list => applyListMutationToList(list, change)),
+        dueTasks: snapshot.dueTasks.map(task => applyListMutationToTask(task, change)),
+        scheduledTasks: snapshot.scheduledTasks.map(block => ({ ...block, task: applyListMutationToTask(block.task, change) })),
+        events: snapshot.events.map(item => applyListMutationToEvent(item, change)),
+      }))
       if (!change.phase) refresh()
     }
     const handleTasksChanged = (event: Event) => {
@@ -321,22 +334,25 @@ export default function CalendarPage({
         return
       }
 
-      commitDueTasks(
-        dueTasksRef.current?.map((task) =>
-          change.occurrenceId ? task : applyTaskVisualMutation(task, change, lists),
-        ) ?? null,
-      )
-      commitScheduledTasks(
-        scheduledTasksRef.current.map((block) => {
-          if (!eventMutationAppliesToScheduledTask(block.occurrence_id, change)) {
-            return block
-          }
-          return {
-            ...block,
-            task: applyTaskVisualMutation(block.task, change, lists),
-          }
-        }),
-      )
+      loadVersion.current++
+      const updateTasks = (tasks: TaskWithList[] | null, range?: CalendarRangeInput | null) => {
+        if (!tasks || change.occurrenceId) return tasks
+        const shouldTrack = change.operation !== 'upsert' || Boolean(change.task?.due_date)
+          || tasks.some(task => task.id === change.taskId)
+        return shouldTrack
+          ? applyTaskMutationToTasks(tasks, change, lists).filter(task => Boolean(task.due_date) && (!range || calendarTaskInRange(task, range)))
+          : tasks
+      }
+      const activeRange = visibleRange.current
+      commitDueTasks(updateTasks(dueTasksRef.current, activeRange))
+      commitScheduledTasks(applyTaskMutationToBlocks(scheduledTasksRef.current, change, lists)
+        .filter(block => !activeRange || calendarBlockInRange(block, activeRange)))
+      if (masterKey) updateCalendarSnapshots(masterKey, (snapshot, range) => ({
+        ...snapshot,
+        dueTasks: updateTasks(snapshot.dueTasks, range) ?? [],
+        scheduledTasks: applyTaskMutationToBlocks(snapshot.scheduledTasks, change, lists)
+          .filter(block => calendarBlockInRange(block, range)),
+      }))
       if (!change.phase) refresh()
     }
     const handleEventsChanged = (event: Event) => {
@@ -346,9 +362,15 @@ export default function CalendarPage({
         return
       }
 
-      setEvents((current) =>
-        current.map((item) => applyEventVisualMutation(item, change, lists)),
-      )
+      loadVersion.current++
+      const activeRange = visibleRange.current
+      setEvents((current) => applyEventMutationToEvents(current, change, lists)
+        .filter(item => !activeRange || calendarEventInRange(item, activeRange)))
+      if (masterKey) updateCalendarSnapshots(masterKey, (snapshot, range) => ({
+        ...snapshot,
+        events: applyEventMutationToEvents(snapshot.events, change, lists)
+          .filter(item => calendarEventInRange(item, range)),
+      }))
       if (!change.phase) refresh()
     }
     const handleCategoriesChanged = (event: Event) => {
@@ -361,6 +383,13 @@ export default function CalendarPage({
       commitDueTasks(dueTasksRef.current?.map((task) => applyCategoryMutationToTask(task, change)) ?? null)
       commitScheduledTasks(scheduledTasksRef.current.map((block) => ({ ...block, task: applyCategoryMutationToTask(block.task, change) })))
       setEvents((current) => current.map((item) => applyCategoryMutationToEvent(item, change)))
+      if (masterKey) updateCalendarSnapshots(masterKey, snapshot => ({
+        ...snapshot,
+        categories: snapshot.categories.map(category => applyCategoryMutationToCategory(category, change)),
+        dueTasks: snapshot.dueTasks.map(task => applyCategoryMutationToTask(task, change)),
+        scheduledTasks: snapshot.scheduledTasks.map(block => ({ ...block, task: applyCategoryMutationToTask(block.task, change) })),
+        events: snapshot.events.map(item => applyCategoryMutationToEvent(item, change)),
+      }))
       if (!change.phase) refresh()
     }
     const organizationChanged = (event: Event) => {
@@ -390,7 +419,21 @@ export default function CalendarPage({
     window.addEventListener(LISTS_CHANGED, handleListsChanged)
     window.addEventListener(CATEGORIES_CHANGED, handleCategoriesChanged)
     const refreshPlanTime = (event: Event) => {
-      if (planTimeChangeOrigin(event) !== 'calendar') refresh()
+      const change = planTimeMutationFromEvent(event)
+      if (!change) {
+        if (planTimeChangeOrigin(event) !== 'calendar') refresh()
+        return
+      }
+      loadVersion.current++
+      const activeRange = visibleRange.current
+      commitScheduledTasks(applyPlanTimeMutation(scheduledTasksRef.current, change)
+        .filter(block => !activeRange || calendarBlockInRange(block, activeRange)))
+      if (masterKey) updateCalendarSnapshots(masterKey, (snapshot, range) => ({
+        ...snapshot,
+        scheduledTasks: applyPlanTimeMutation(snapshot.scheduledTasks, change)
+          .filter(block => calendarBlockInRange(block, range)),
+      }))
+      if (!change.phase && change.origin !== 'calendar') refresh()
     }
     window.addEventListener(PLAN_TIME_CHANGED, refreshPlanTime)
     window.addEventListener('focus', refresh)
@@ -408,7 +451,7 @@ export default function CalendarPage({
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [commitDueTasks, commitScheduledTasks, lists, loadRange])
+  }, [commitDueTasks, commitScheduledTasks, lists, loadRange, masterKey])
 
   const calendarItems = useMemo(
     () => projectCalendarItems(dueTasks ?? [], scheduledTasks, events, calendarPreferences.timeFormat),
@@ -441,33 +484,55 @@ export default function CalendarPage({
   const handleTaskSchedule = useCallback(
     async (task: TaskWithList, startsAt: Date, endsAt: Date | null, sessionId?: string, occurrenceId?: string | null, sessionIndex?: number | null, scope: RecurrenceScope = 'this') => {
       const normalizedEndsAt = taskDisplayEnd(startsAt, endsAt)
-      if (
-        pendingTasks.current.has(task.id) ||
-        !isSingleDayTimedRange(startsAt, normalizedEndsAt)
-      )
-        return false
+      if (!isSingleDayTimedRange(startsAt, normalizedEndsAt)) return false
 
       if (scope !== 'this' && occurrenceId && sessionId) {
+        const previous = scheduledTasksRef.current.find(block => sessionKey(block) === sessionId) ?? null
+        const optimistic = previous
+          ? { ...previous, starts_at: startsAt.toISOString(), ends_at: normalizedEndsAt.toISOString() }
+          : null
+        if (optimistic) {
+          commitScheduledTasks(replaceScheduledBlock(scheduledTasksRef.current, optimistic, sessionId))
+          notifyPlanTimeChanged('calendar', { action: 'upsert', taskId: task.id, block: optimistic, phase: 'optimistic' })
+        }
+        setTaskBusy(task.id, true)
+        let persisted = false
         try {
-          await updateTaskOccurrenceTimingWithScope({
-            taskId: task.id,
-            occurrenceId,
-            sessionId,
-            sessionIndex,
-            startsAt: startsAt.toISOString(),
-            endsAt: normalizedEndsAt.toISOString(),
-            scope,
+          await clientMutationQueue.enqueue(`task:${task.id}`, {
+            rollback: () => {
+              if (!previous) return
+              commitScheduledTasks(replaceScheduledBlock(scheduledTasksRef.current, previous, sessionId))
+              notifyPlanTimeChanged('calendar', { action: 'upsert', taskId: task.id, block: previous, phase: 'rollback' })
+            },
+            persist: async () => {
+              await updateTaskOccurrenceTimingWithScope({
+                taskId: task.id,
+                occurrenceId,
+                sessionId,
+                sessionIndex,
+                startsAt: startsAt.toISOString(),
+                endsAt: normalizedEndsAt.toISOString(),
+                scope,
+              })
+              persisted = true
+              notifyPlanTimeChanged('calendar')
+              if (visibleRange.current) void loadRange(visibleRange.current)
+            },
+            onFailure: cause => toast.error(cause instanceof Error ? cause.message : "Couldn't update recurring schedule."),
+            fields: ['planTime', 'recurrence_rule'],
           })
-          notifyPlanTimeChanged('calendar')
-          if (visibleRange.current) void loadRange(visibleRange.current)
-          return true
-        } catch (cause) {
-          toast.error(cause instanceof Error ? cause.message : "Couldn't update recurring schedule.")
-          return false
+          return persisted
+        } finally {
+          if (clientMutationQueue.pending(`task:${task.id}`) === 0) setTaskBusy(task.id, false)
         }
       }
 
-      const optimisticSessionId = sessionId ?? `pending:${crypto.randomUUID()}`
+      const optimisticSessionId = sessionId ?? crypto.randomUUID()
+      // A newly scheduled block is visible with its client ID before the first
+      // insert finishes. If it is moved again during that write, keep using an
+      // upsert with the same ID so the second write can recover if the insert
+      // fails instead of updating a row that does not exist yet.
+      const isPendingCreate = sessionId ? pendingSchedules.current.has(sessionId) : false
       const previous = sessionId
         ? scheduledTasksRef.current.find((block) => sessionKey(block) === sessionId) ?? null
         : null
@@ -486,34 +551,45 @@ export default function CalendarPage({
       commitScheduledTasks(
         replaceScheduledBlock(scheduledTasksRef.current, next, optimisticSessionId),
       )
+      notifyPlanTimeChanged('calendar', { action: 'upsert', taskId: task.id, block: next, phase: 'optimistic' })
 
       try {
-        const saved = await saveTimeBlock(task.id, next.starts_at, next.ends_at, sessionId, occurrenceId)
-        const savedBlock: AgendaBlock = {
-          ...next,
-          id: saved.id,
-          occurrence_id: saved.occurrence_id,
-          status: saved.status,
-        }
-        pendingSchedules.current.delete(optimisticSessionId)
-        commitScheduledTasks(
-          replaceScheduledBlock(scheduledTasksRef.current, savedBlock, optimisticSessionId),
-        )
-        notifyPlanTimeChanged('calendar')
+        await clientMutationQueue.enqueue(`task:${task.id}`, {
+          rollback: () => {
+            if (previous) pendingSchedules.current.set(optimisticSessionId, previous)
+            else pendingSchedules.current.delete(optimisticSessionId)
+            commitScheduledTasks(replaceScheduledBlock(scheduledTasksRef.current, previous, optimisticSessionId))
+            notifyPlanTimeChanged('calendar', { action: 'remove', taskId: task.id, blockId: optimisticSessionId, phase: 'rollback' })
+            if (previous) notifyPlanTimeChanged('calendar', { action: 'upsert', taskId: task.id, block: previous, phase: 'rollback' })
+          },
+          persist: async () => {
+            const saved = await saveTimeBlock(task.id, next.starts_at, next.ends_at,
+              isPendingCreate ? undefined : sessionId,
+              occurrenceId,
+              false,
+              5,
+              sessionId && !isPendingCreate ? undefined : optimisticSessionId)
+            const savedBlock: AgendaBlock = {
+              ...next,
+              id: saved.id,
+              occurrence_id: saved.occurrence_id,
+              status: saved.status,
+            }
+            if (pendingSchedules.current.get(optimisticSessionId) === next) {
+              pendingSchedules.current.delete(optimisticSessionId)
+              commitScheduledTasks(replaceScheduledBlock(scheduledTasksRef.current, savedBlock, optimisticSessionId))
+              notifyPlanTimeChanged('calendar', { action: 'upsert', taskId: task.id, block: savedBlock, phase: 'committed' })
+            }
+          },
+          onFailure: cause => toast.error(cause instanceof Error ? `Couldn't update scheduled time. ${cause.message}` : "Couldn't update scheduled time. Changes were reverted."),
+          fields: ['planTime'],
+        })
         return true
-      } catch (cause) {
-        pendingSchedules.current.delete(optimisticSessionId)
-        commitScheduledTasks(
-          replaceScheduledBlock(scheduledTasksRef.current, previous, optimisticSessionId),
-        )
-        toast.error(
-          cause instanceof Error
-            ? `Couldn't update scheduled time. ${cause.message}`
-            : "Couldn't update scheduled time. Changes were reverted.",
-        )
-        return false
       } finally {
-        setTaskBusy(task.id, false)
+        if (clientMutationQueue.pending(`task:${task.id}`) === 0) {
+          pendingSchedules.current.delete(optimisticSessionId)
+          setTaskBusy(task.id, false)
+        }
       }
     },
     [commitScheduledTasks, loadRange, setTaskBusy],
@@ -521,46 +597,50 @@ export default function CalendarPage({
 
   const handleTaskComplete = useCallback(
     async (task: TaskWithList, occurrenceId?: string | null) => {
-      if (pendingTasks.current.has(task.id)) return false
       const completed = !task.completed
-      const updateTask = (candidate: TaskWithList) =>
-        candidate.id === task.id ? { ...candidate, completed } : candidate
-
-      setTaskBusy(task.id, true)
-      commitDueTasks(occurrenceId ? dueTasksRef.current : dueTasksRef.current?.map(updateTask) ?? null)
-      commitScheduledTasks(
-        scheduledTasksRef.current.map((block) =>
+      const optimisticPatch = occurrenceId
+        ? { completed }
+        : { completed, ...(completed ? { focused: false } : {}) }
+      const change = { taskId: task.id, occurrenceId: occurrenceId ?? undefined, patch: optimisticPatch }
+      const applyLocal = (patch: Partial<TaskWithList>) => {
+        commitDueTasks(occurrenceId
+          ? dueTasksRef.current
+          : dueTasksRef.current?.map(candidate => candidate.id === task.id ? { ...candidate, ...patch } : candidate) ?? null)
+        commitScheduledTasks(scheduledTasksRef.current.map(block =>
           block.task_id === task.id && (!occurrenceId || block.occurrence_id === occurrenceId)
-            ? { ...block, task: { ...block.task, completed } }
+            ? { ...block, task: { ...block.task, ...patch } }
             : block,
-        ),
-      )
-
-      try {
-        if (occurrenceId) await updateTaskOccurrenceCompleted(occurrenceId, completed)
-        else await updateTaskCompletedAction(task.id, completed, localDateKey())
-        notifyTasksChanged()
-        return true
-      } catch (cause) {
-        const restoreTask = (candidate: TaskWithList) =>
-          candidate.id === task.id
-            ? { ...candidate, completed: task.completed }
-            : candidate
-        commitDueTasks(occurrenceId ? dueTasksRef.current : dueTasksRef.current?.map(restoreTask) ?? null)
-        commitScheduledTasks(
-          scheduledTasksRef.current.map((block) =>
-            block.task_id === task.id && (!occurrenceId || block.occurrence_id === occurrenceId)
-              ? { ...block, task: { ...block.task, completed: task.completed } }
-              : block,
-          ),
-        )
-        toast.error(
-          cause instanceof Error ? cause.message : 'Task could not be updated.',
-        )
-        return false
-      } finally {
-        setTaskBusy(task.id, false)
+        ))
       }
+      setTaskBusy(task.id, true)
+      notifyTasksChanged({ ...change, phase: 'optimistic' })
+      void clientMutationQueue.enqueue(`task:${task.id}`, {
+        rollback: () => {
+          const previousPatch = occurrenceId
+            ? { completed: task.completed }
+            : { completed: task.completed, focused: task.focused }
+          applyLocal(previousPatch)
+          notifyTasksChanged({ ...change, patch: previousPatch, phase: 'rollback' })
+        },
+        persist: async () => {
+          const result = occurrenceId
+            ? null
+            : await updateTaskCompletedAction(task.id, completed, localDateKey())
+          if (occurrenceId) await updateTaskOccurrenceCompleted(occurrenceId, completed)
+          const finalCompleted = result?.recurring ? result.taskCompleted : completed
+          const finalPatch = occurrenceId
+            ? { completed }
+            : { completed: finalCompleted, ...(finalCompleted ? { focused: false } : {}) }
+          applyLocal(finalPatch)
+          notifyTasksChanged({ ...change, patch: finalPatch, phase: 'committed' })
+          if (occurrenceId || result?.recurring) notifyTasksChanged()
+        },
+        onFailure: cause => toast.error(cause instanceof Error ? cause.message : 'Task could not be updated.'),
+        fields: occurrenceId ? [`occurrence:${occurrenceId}:completed`] : ['completed', 'focused'],
+      }).finally(() => {
+        if (clientMutationQueue.pending(`task:${task.id}`) === 0) setTaskBusy(task.id, false)
+      })
+      return true
     },
     [commitDueTasks, commitScheduledTasks, setTaskBusy],
   )
@@ -573,11 +653,12 @@ export default function CalendarPage({
         return false
       }
 
-      const tempId = `calendar-draft:${crypto.randomUUID()}`
+      const taskId = input.taskId
+      const blockId = input.blockId
       const selectedList =
         lists.find((list) => list.id === input.listId) ?? null
       const optimisticTask: TaskWithList = {
-        id: tempId,
+        id: taskId,
         user_id:
           scheduledTasksRef.current[0]?.user_id ??
           dueTasksRef.current?.[0]?.user_id ??
@@ -595,8 +676,8 @@ export default function CalendarPage({
         list: selectedList,
       }
       const optimisticBlock: AgendaBlock = {
-        id: tempId,
-        task_id: tempId,
+        id: blockId,
+        task_id: taskId,
         user_id: optimisticTask.user_id,
         starts_at: input.startsAt.toISOString(),
         ends_at: endsAt.toISOString(),
@@ -604,95 +685,48 @@ export default function CalendarPage({
         task: optimisticTask,
       }
 
-      pendingSchedules.current.set(tempId, optimisticBlock)
-      setTaskBusy(tempId, true)
+      pendingSchedules.current.set(blockId, optimisticBlock)
+      setTaskBusy(taskId, true)
       commitScheduledTasks([...scheduledTasksRef.current, optimisticBlock])
-      let createdTaskId: string | null = null
-
-      try {
-        const encryptedTitle = await encryptString(input.title, masterKey)
-        const savedTask = await createTaskAction({
-          title: encryptedTitle,
-          notes: '',
-          listId: input.listId,
-          categoryId: null,
-          dueDate: null,
-          dueTime: null,
-          focused: false,
-        })
-        createdTaskId = savedTask.id
-        const localTask: TaskWithList = {
-          ...savedTask,
-          title: input.title,
-          notes: '',
-          list: selectedList,
-        }
-        const savedBlock: AgendaBlock = {
-          ...optimisticBlock,
-          id: `pending-session:${crypto.randomUUID()}`,
-          task_id: savedTask.id,
-          user_id: savedTask.user_id,
-          task: localTask,
-        }
-
-        pendingSchedules.current.delete(tempId)
-        pendingSchedules.current.set(savedBlock.id!, savedBlock)
-        setTaskBusy(tempId, false)
-        setTaskBusy(savedTask.id, true)
-        commitScheduledTasks([
-          ...scheduledTasksRef.current.filter(
-            (block) => block.id !== tempId,
-          ),
-          savedBlock,
-        ])
-
-        const savedSession = await saveTimeBlock(
-          savedTask.id,
-          savedBlock.starts_at,
-          savedBlock.ends_at,
-        )
-        const persistedBlock = { ...savedBlock, id: savedSession.id, status: savedSession.status }
-        pendingSchedules.current.delete(savedBlock.id!)
-        commitScheduledTasks(
-          replaceScheduledBlock(scheduledTasksRef.current, persistedBlock, savedBlock.id!),
-        )
-        notifyPlanTimeChanged('calendar')
-        notifyTasksChanged()
-        if (!isCreatedScheduleVisible(savedBlock, visibleRange.current)) {
-          showTaskCreatedToast(localTask, lists)
-        }
-        return true
-      } catch (cause) {
-        pendingSchedules.current.delete(tempId)
-        if (createdTaskId) {
-          for (const key of pendingSchedules.current.keys()) {
-            if (key.includes(createdTaskId)) pendingSchedules.current.delete(key)
-          }
-        }
-        commitScheduledTasks(
-          scheduledTasksRef.current.filter(
-            (block) =>
-              block.task_id !== tempId && block.task_id !== createdTaskId,
-          ),
-        )
-        if (createdTaskId) {
+      notifyTasksChanged({ taskId, operation: 'upsert', task: optimisticTask, phase: 'optimistic' })
+      notifyPlanTimeChanged('calendar', { action: 'upsert', taskId, block: optimisticBlock, phase: 'optimistic' })
+      let persisted = false
+      await clientMutationQueue.enqueue(`task:${taskId}`, {
+        rollback: () => {
+          pendingSchedules.current.delete(blockId)
+          commitScheduledTasks(scheduledTasksRef.current.filter(block => block.id !== blockId))
+          notifyPlanTimeChanged('calendar', { action: 'remove', taskId, blockId, phase: 'rollback' })
+          notifyTasksChanged({ taskId, operation: 'delete', phase: 'rollback' })
+        },
+        persist: async () => {
+          const encryptedTitle = await encryptString(input.title, masterKey)
+          const savedTask = await createTaskAction({
+            id: taskId, title: encryptedTitle, notes: '', listId: input.listId,
+            categoryId: null, dueDate: null, dueTime: null, focused: false,
+          })
+          persisted = true
+          const localTask: TaskWithList = { ...savedTask, title: input.title, notes: '', list: selectedList }
+          const savedBlock = { ...optimisticBlock, user_id: savedTask.user_id, task: localTask }
+          notifyTasksChanged({ taskId, operation: 'upsert', task: localTask, phase: 'committed' })
           try {
-            await deleteTaskAction(createdTaskId)
+            const savedSession = await saveTimeBlock(taskId, savedBlock.starts_at, savedBlock.ends_at, undefined, undefined, false, 5, blockId)
+            const persistedBlock = { ...savedBlock, id: savedSession.id, status: savedSession.status }
+            pendingSchedules.current.set(blockId, persistedBlock)
+            commitScheduledTasks(replaceScheduledBlock(scheduledTasksRef.current, persistedBlock, blockId))
+            notifyPlanTimeChanged('calendar', { action: 'upsert', taskId, block: persistedBlock, phase: 'committed' })
+            if (!isCreatedScheduleVisible(persistedBlock, visibleRange.current)) showTaskCreatedToast(localTask, lists)
+            toast.success('Task scheduled')
           } catch {
-            // The scheduled draft is still removed locally. A rare cleanup
-            // failure leaves an unscheduled task that can be managed in Inbox.
+            pendingSchedules.current.delete(blockId)
+            commitScheduledTasks(scheduledTasksRef.current.filter(block => block.id !== blockId))
+            notifyPlanTimeChanged('calendar', { action: 'remove', taskId, blockId, phase: 'rollback' })
+            toast.error('Task was created, but its time could not be saved. It is in Unscheduled.')
           }
-        }
-        toast.error(
-          cause instanceof Error
-            ? `Couldn't create scheduled task. ${cause.message}`
-            : "Couldn't create scheduled task. Try again.",
-        )
-        return false
-      } finally {
-        setTaskBusy(tempId, false)
-        if (createdTaskId) setTaskBusy(createdTaskId, false)
-      }
+        },
+        onFailure: cause => toast.error(cause instanceof Error ? `Couldn't create scheduled task. ${cause.message}` : "Couldn't create scheduled task. Try again."),
+        fields: ['*'],
+      }).finally(() => setTaskBusy(taskId, false))
+      return persisted
     },
     [commitScheduledTasks, lists, masterKey, setTaskBusy],
   )

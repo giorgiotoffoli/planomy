@@ -5,6 +5,8 @@ import { ArrowUp, CalendarPlus, StickyNote } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
+type QuickCaptureIds = { taskId: string; blockId: string }
+
 export type CaptureContext = { day?: string; slot?: { start: number; end: number } }
 
 export function QuickCapture({
@@ -14,13 +16,14 @@ export function QuickCapture({
   onNote,
 }: {
   label: string
-  onTask: (title: string) => Promise<boolean>
+  onTask: (title: string, ids: QuickCaptureIds) => Promise<boolean>
   onEvent?: (title: string) => void
   onNote?: (title: string) => Promise<boolean>
 }) {
   const [title, setTitle] = useState('')
   const [saving, setSaving] = useState(false)
   const pending = useRef(false)
+  const taskIds = useRef<QuickCaptureIds | null>(null)
 
   async function save(action: (value: string) => Promise<boolean>) {
     if (pending.current) return
@@ -36,7 +39,19 @@ export function QuickCapture({
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (title.trim()) void save(onTask)
+    if (!title.trim() || pending.current) return
+    pending.current = true
+    setSaving(true)
+    const ids = taskIds.current ??= { taskId: crypto.randomUUID(), blockId: crypto.randomUUID() }
+    void onTask(title.trim(), ids).then(created => {
+      if (created) {
+        setTitle('')
+        taskIds.current = null
+      }
+    }).finally(() => {
+      pending.current = false
+      setSaving(false)
+    })
   }
 
   return (

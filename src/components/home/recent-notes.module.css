@@ -41,6 +41,10 @@
   isolation: isolate;
 }
 
+.drawer:has(.noteLink:hover, .noteLink:focus-visible) {
+  z-index: 12;
+}
+
 .drawer[data-open='false'] {
   height: 2.5rem;
 }

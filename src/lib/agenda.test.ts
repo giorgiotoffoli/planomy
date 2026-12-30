@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dayBounds, dragIntent, MINUTE, snapInstant } from './agenda.ts'
+import { dayBounds, dragIntent, MINUTE, snapInstant, validateScheduledTime } from './agenda.ts'
+
+test('timeline-created task durations can be five minutes while other scheduling keeps its default minimum', () => {
+  const start = '2026-11-18T10:00:00Z'
+  assert.deepEqual(validateScheduledTime(start, '2026-11-18T10:05:00Z', 5), {
+    start: Date.parse(start), end: Date.parse('2026-11-18T10:05:00Z'),
+  })
+  assert.throws(() => validateScheduledTime(start, '2026-11-18T10:05:00Z'), /at least 15 minutes apart/)
+  assert.deepEqual(validateScheduledTime(start, '2026-11-18T10:02:00Z', 2), {
+    start: Date.parse(start), end: Date.parse('2026-11-18T10:02:00Z'),
+  })
+})
 
 test('Agenda drop snapping can use the Calendar five-minute interval', () => {
   const day = '2026-11-18'

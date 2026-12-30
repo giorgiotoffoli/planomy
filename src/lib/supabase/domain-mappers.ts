@@ -1,4 +1,4 @@
-import { isListColor } from '@/lib/list-colors'
+import { isListColor, normalizeItemColorSource } from '@/lib/list-colors'
 import type {
   AgendaBlock,
   EventOccurrenceException,
@@ -126,6 +126,8 @@ export function toTaskWithList(row: TaskWithListRow): TaskWithList {
     focused: row.focused,
     stashed: row.stashed,
     recurrence_rule: recurrenceRule(row.recurrence_rule),
+    color: row.color && isListColor(row.color) ? row.color : null,
+    color_source: normalizeItemColorSource(row.color_source),
     list: row.list ? toListSummary(row.list) : null,
     category: categorySummary(row.category),
   }
@@ -160,6 +162,7 @@ export function toCalendarEvent(
     list_id: row.list_id,
     category_id: row.category_id,
     color: row.color && isListColor(row.color) ? row.color : null,
+    color_source: normalizeItemColorSource(row.color_source),
     title: row.title,
     description: row.description,
     location: row.location,
@@ -195,6 +198,7 @@ export function toEventOccurrenceException(
     list_id: row.list_id,
     category_id: row.category_id,
     color: row.color && isListColor(row.color) ? row.color : null,
+    color_source: normalizeItemColorSource(row.color_source),
     all_day: row.all_day,
     starts_at: row.starts_at,
     ends_at: row.ends_at,
