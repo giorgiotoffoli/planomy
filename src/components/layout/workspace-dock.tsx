@@ -1,15 +1,12 @@
 'use client'
 
-import { Calendar1, CircleCheck, createLucideIcon, Feather, Inbox, ListChecks, User, type IconNode } from 'lucide-react'
+import { Calendar1, CircleCheck, createLucideIcon, Feather, User, type IconNode } from 'lucide-react'
 import { motion, useReducedMotion, useSpring, useTransform, useVelocity, type MotionStyle, type MotionValue } from 'motion/react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { startTransition, useEffect, useLayoutEffect, useOptimistic, useRef, useState, type ReactNode } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState, type ReactNode } from 'react'
 import { CommandDialog } from '@/components/ui/command'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { useIsMobile } from '@/hooks/use-mobile'
-import type { List } from '@/types'
-import ListGroup from './app-sidebar/list-group'
+import { TASK_VIEWS, taskSelectionKey, taskViewHref } from '@/lib/tasks-workspace'
 import { ProfileButton } from './app-sidebar/profile-button'
 import SearchModal from './search-modal'
 import styles from './workspace-dock.module.css'
@@ -18,6 +15,7 @@ const astroidIconNode: IconNode = [
   [
     'path',
     {
+      key: 'astroid',
       d: 'M12.983 21.186a1 1 0 0 1-1.966 0 10 10 0 0 0-8.203-8.203 1 1 0 0 1 0-1.966 10 10 0 0 0 8.203-8.203 1 1 0 0 1 1.966 0 10 10 0 0 0 8.203 8.203 1 1 0 0 1 0 1.966 10 10 0 0 0-8.203 8.203',
     },
   ],
@@ -26,9 +24,10 @@ const astroidIconNode: IconNode = [
 const Astroid = createLucideIcon('Astroid', astroidIconNode)
 
 const destinations = [
-  { label: 'Today', href: '/home', Icon: Astroid },
+  { label: 'Today', href: '/today', Icon: Astroid },
   { label: 'Calendar', href: '/calendar', Icon: Calendar1 },
   { label: 'Notes', href: '/notes', Icon: Feather },
+  { label: 'Tasks', href: '/lists', Icon: CircleCheck },
 ] as const
 
 const spring = { stiffness: 360, damping: 33, mass: 0.85 }
@@ -36,8 +35,7 @@ const spring = { stiffness: 360, damping: 33, mass: 0.85 }
 function routeDestination(pathname: string) {
   const primary = destinations.findIndex(({ href }) => href === pathname)
   if (primary >= 0) return primary
-  if (pathname === '/today') return 0
-  return pathname === '/lists' || pathname.startsWith('/lists/') || pathname === '/inbox' ? 3 : -1
+  return pathname.startsWith('/lists/') || pathname === '/inbox' || pathname === '/completed' ? 3 : -1
 }
 
 function Selection({ index }: { index: number }) {
@@ -63,17 +61,24 @@ function Selection({ index }: { index: number }) {
   return <motion.span aria-hidden="true" className={styles.selection} data-visible={index >= 0} style={style} />
 }
 
-export function WorkspaceDock({ lists }: { lists: List[] }) {
+export function WorkspaceDock({ userId }: { userId: string }) {
   const pathname = usePathname()
   const router = useRouter()
-  const isMobile = useIsMobile()
   const current = routeDestination(pathname)
   const [destination, selectDestination] = useOptimistic(current)
-  const [listsOpenedAt, setListsOpenedAt] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const dockRef = useRef<HTMLElement>(null)
-  const listsOpen = !isMobile && listsOpenedAt === pathname
-  const closeLists = () => setListsOpenedAt(null)
+  const tasksHref = useCallback(() => {
+    try {
+      const saved = sessionStorage.getItem(taskSelectionKey(userId))
+      if (saved === '/lists?view=today' || saved === '/lists?view=scheduled') return taskViewHref('upcoming')
+      if (saved && (TASK_VIEWS.some(view => taskViewHref(view) === saved) ||
+        /^\/lists\/[0-9a-f-]{36}\?view=(list|board)$/i.test(saved))) return saved
+    } catch {
+      // Browser storage can be disabled.
+    }
+    return '/lists'
+  }, [userId])
 
   useLayoutEffect(() => {
     const dock = dockRef.current
@@ -103,20 +108,16 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
       const index = ['1', '2', '3', '4'].indexOf(event.key)
       if (index < 0) return
       event.preventDefault()
-      if (index === 3) setListsOpenedAt(pathname)
-      else {
-        setListsOpenedAt(null)
-        startTransition(() => {
-          selectDestination(index)
-          router.push(destinations[index].href)
-        })
-      }
+      startTransition(() => {
+        selectDestination(index)
+        router.push(index === 3 ? tasksHref() : destinations[index].href)
+      })
     }
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
-  }, [pathname, router, selectDestination])
+  }, [router, selectDestination, tasksHref])
 
-  const selected = listsOpen ? 3 : destination
+  const selected = destination
   return (
     <>
       <nav ref={dockRef} className={styles.dock} aria-label="Workspace">
@@ -130,41 +131,15 @@ export function WorkspaceDock({ lists }: { lists: List[] }) {
               data-active={selected === index}
               onNavigate={(event) => {
                 event.preventDefault()
-                closeLists()
                 startTransition(() => {
                   selectDestination(index)
-                  router.push(href)
+                  router.push(index === 3 ? tasksHref() : href)
                 })
               }}>
               <span className={styles.icon}><Icon aria-hidden="true" /></span>
               <span>{label}</span>
             </Link>
           ))}
-          <Popover open={listsOpen} onOpenChange={(open) => setListsOpenedAt(open ? pathname : null)}>
-            <PopoverTrigger asChild>
-              <button type="button" className={styles.item} data-active={selected === 3}
-                aria-label="Tasks"
-                aria-current={current === 3 ? 'location' : undefined} aria-keyshortcuts="Meta+4 Control+4">
-                <span className={styles.icon}><CircleCheck aria-hidden="true" /></span>
-                <span>Tasks</span>
-              </button>
-            </PopoverTrigger>
-            <PopoverContent side="top" sideOffset={14} aria-label="Tasks"
-              className="max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto rounded-2xl p-2.5">
-              <Link href="/lists" onNavigate={closeLists} aria-current={pathname === '/lists' ? 'page' : undefined}
-                className="mb-1 flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm font-semibold hover:bg-surface-hover aria-[current=page]:bg-accent">
-                <ListChecks className="size-4 text-primary" aria-hidden="true" /> All lists
-              </Link>
-              <div className="mx-2 mb-1 border-t border-border-subtle" />
-              <Link href="/inbox" onNavigate={closeLists} aria-current={pathname === '/inbox' ? 'page' : undefined}
-                className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm hover:bg-surface-hover aria-[current=page]:bg-accent">
-                <Inbox className="size-4 text-muted-foreground" aria-hidden="true" /> Inbox
-              </Link>
-              <div className="mt-2 border-t [&>[data-slot=sidebar-group]]:mt-1">
-                <ListGroup lists={lists} onNavigate={closeLists} />
-              </div>
-            </PopoverContent>
-          </Popover>
         </div>
         <div className={styles.account}>
           <ProfileButton onSearch={() => setSearchOpen(true)} trigger={

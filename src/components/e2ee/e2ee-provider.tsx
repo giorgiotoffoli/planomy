@@ -17,6 +17,7 @@ function storageKey(userId: string) {
 }
 
 type E2EEContextValue = {
+  userId: string
   masterKey: Uint8Array | null
   isUnlocked: boolean
   isRestoring: boolean
@@ -57,6 +58,7 @@ export function E2EEProvider({
 
   const value = useMemo<E2EEContextValue>(
     () => ({
+      userId,
       masterKey,
       isUnlocked: Boolean(masterKey),
       isRestoring,

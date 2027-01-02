@@ -1,6 +1,6 @@
 import { Category, List, TaskWithList } from '@/types'
 import { format, isBefore } from 'date-fns'
-import { ListPlus, Repeat } from 'lucide-react'
+import { ListPlus, Repeat, StickyNote } from 'lucide-react'
 import Link from 'next/link'
 import { ListEmoji } from '@/components/lists/list-emoji'
 import {
@@ -11,6 +11,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { TaskEditMoveList } from './task-edit/task-edit-move-list'
 import { recurrenceLabel } from '@/lib/recurrence'
+import { formatTaskDueTime } from '@/lib/calendar-tasks'
+import { formatTime, type TimeFormat } from '@/lib/calendar-preferences'
+import { localDateKey } from '@/lib/today'
+import { listColorStyle } from '@/lib/list-colors'
+import type { WorkspaceTiming } from '@/lib/tasks-workspace'
+import styles from './task-row.module.css'
 
 interface TaskDetailProps {
   task: TaskWithList
@@ -21,6 +27,12 @@ interface TaskDetailProps {
   showAddToList?: boolean
   categories?: Category[]
   showCategory?: boolean
+  workspaceRow?: {
+    timing?: WorkspaceTiming
+    showSources: boolean
+    timeFormat: TimeFormat
+    openDetails: () => void
+  }
 }
 
 function dateStringToLocalDate(dateString: string) {
@@ -39,7 +51,7 @@ function getDateString(offset = 0) {
   return `${year}-${month}-${day}`
 }
 
-function getDueDateLabel(dueDate: string | null) {
+function getDueDateLabel(dueDate: string | null, localized = false) {
   if (!dueDate) return null
 
   const today = getDateString(0)
@@ -71,7 +83,10 @@ function getDueDateLabel(dueDate: string | null) {
   const todayObject = dateStringToLocalDate(today)
 
   return {
-    label: format(dueDateObject, 'M/dd/yyyy'),
+    label: localized ? new Intl.DateTimeFormat(undefined, {
+      month: 'short', day: 'numeric',
+      ...(dueDateObject.getFullYear() === todayObject.getFullYear() ? {} : { year: 'numeric' }),
+    }).format(dueDateObject) : format(dueDateObject, 'M/dd/yyyy'),
     isOverdue: isBefore(dueDateObject, todayObject),
   }
 }
@@ -85,8 +100,9 @@ export default function TaskDetail({
   showAddToList = false,
   categories = [],
   showCategory = false,
+  workspaceRow,
 }: TaskDetailProps) {
-  const dueDateInfo = getDueDateLabel(task.due_date)
+  const dueDateInfo = workspaceRow ? null : getDueDateLabel(task.due_date)
   const repeatLabel = recurrenceLabel(task.recurrence_rule)
 
   const taskList = task.list_id
@@ -95,6 +111,48 @@ export default function TaskDetail({
   const taskCategory = showCategory && task.category_id
     ? categories.find((category) => category.id === task.category_id)
     : null
+
+  if (workspaceRow) {
+    const timing = workspaceRow.timing
+    const date = timing?.dueDate === undefined ? task.due_date : timing.dueDate
+    const time = timing?.dueTime === undefined ? task.due_time : timing.dueTime
+    const due = showDueDate && date && getDueDateLabel(date, true)
+    const dueTime = due && formatTaskDueTime(time, undefined, workspaceRow.timeFormat)
+    const start = timing?.scheduledStart
+    const scheduledDay = timing?.scheduledDay
+    const plannedDate = start ? new Date(start) : null
+    const plannedDay = plannedDate ? getDueDateLabel(localDateKey(plannedDate), true) : null
+    const showSource = workspaceRow.showSources && !isInbox && !currentListId && Boolean(taskList || task.list_id === null)
+    const notes = task.notes?.trim()
+
+    if (!due && !plannedDate && !scheduledDay && !repeatLabel && !showSource && !notes) return null
+    return (
+      <div className={styles.metadata}>
+        {due && (
+          <time dateTime={date ?? undefined} className={(due.isOverdue || timing?.group === 'overdue') && !task.completed ? 'text-destructive' : undefined}>
+            Due {due.label}{dueTime ? ` at ${dueTime}` : ''}
+          </time>
+        )}
+        {start && plannedDate && plannedDay && (
+          <time dateTime={start}>Planned {plannedDay.label} at {formatTime(plannedDate, workspaceRow.timeFormat)}</time>
+        )}
+        {!start && scheduledDay && <time dateTime={scheduledDay}>Scheduled {getDueDateLabel(scheduledDay, true)?.label}</time>}
+        {repeatLabel && <span className="inline-flex items-center gap-1" title={repeatLabel}><Repeat className="size-3" aria-hidden="true" />{repeatLabel}</span>}
+        {showSource && (taskList ? (
+          <Link href={`/lists/${taskList.id}?view=${taskList.default_view}`} style={listColorStyle(taskList.color)} className={styles.source}>
+            <span className="truncate">{taskList.title}</span>
+          </Link>
+        ) : <Link href="/lists" className={styles.source}>Inbox</Link>)}
+        {notes && (
+          <button type="button" aria-label={`Open notes for ${task.title}`} title="Open task notes"
+            className={styles.notes} onClick={workspaceRow.openDetails}>
+            <StickyNote className="size-3 shrink-0" aria-hidden="true" />
+            <span>{notes}</span>
+          </button>
+        )}
+      </div>
+    )
+  }
 
   const shouldShowTaskList =
     !isInbox &&
@@ -135,7 +193,7 @@ export default function TaskDetail({
 
   const taskListHref = task.list_id
     ? `/lists/${task.list_id}?view=${taskList?.default_view ?? 'list'}`
-    : '/home'
+    : '/today'
 
   return (
     <div className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">

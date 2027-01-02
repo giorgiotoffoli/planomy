@@ -5,7 +5,7 @@ import { toTaskWithList } from '@/lib/supabase/domain-mappers'
 import { redirect } from 'next/navigation'
 
 export async function getTasks(
-  view: 'inbox' | 'deadlines' | 'all' | 'completed',
+  view: 'inbox' | 'deadlines' | 'all' | 'completed' | 'workspace',
 ) {
   const supabase = await createClient()
 
@@ -40,6 +40,21 @@ export async function getTasks(
 
     default:
       break
+  }
+
+  if (view === 'workspace') {
+    const tasks = []
+    const pageSize = 500
+    const ordered = query
+      .order('position', { ascending: true })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+    for (let start = 0; ; start += pageSize) {
+      const { data, error } = await ordered.range(start, start + pageSize - 1)
+      if (error) throw new Error(error.message)
+      tasks.push(...data.map(toTaskWithList))
+      if (data.length < pageSize) return tasks
+    }
   }
 
   const { data: tasks, error } = await query

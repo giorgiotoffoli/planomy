@@ -7,14 +7,16 @@ import { TaskWithList } from '@/types'
 
 interface TaskCheckboxProps {
   task: TaskWithList
+  disabled?: boolean
   handleOnComplete: (taskId: string, isCompleted: boolean) => void
 }
 
-export function TaskCheckbox({ task, handleOnComplete }: TaskCheckboxProps) {
+export function TaskCheckbox({ task, disabled, handleOnComplete }: TaskCheckboxProps) {
   return (
     <CheckboxPrimitive.Root
       aria-label={`${task.completed ? 'Reopen' : 'Complete'} ${task.title}`}
       checked={task.completed}
+      disabled={disabled}
       onCheckedChange={(checked) => {
         handleOnComplete(task.id, checked === true)
       }}

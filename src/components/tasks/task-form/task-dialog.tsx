@@ -11,18 +11,20 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import type { Category, List, TaskWithList, TimeBlock } from '@/types'
+import type { AgendaBlock } from '@/types'
 import { useE2EE } from '@/components/e2ee/e2ee-provider'
 import { decryptString, encryptString } from '@/lib/crypto/e2ee'
 import { addCalendarDays, localDateKey } from '@/lib/today'
 import EventDialog from '@/components/events/event-dialog'
 import type { EventFormInitialValues } from '@/components/events/event-form'
 import {
-  createTask,
   notifyTaskOrganizationChanged,
   notifyTasksChanged,
-  updateTask,
 } from '@/components/tasks/mutations'
+import { createTask as createTaskAction, updateTask as updateTaskAction } from '@/components/tasks/actions'
 import { getTaskTimeBlocks, removeGeneratedRecurringSessions, removeTaskTimeBlocks, removeTimeBlock, saveTimeBlock } from '@/components/agenda/actions'
+import { notifyPlanTimeChanged } from '@/components/agenda/mutations'
+import { clientMutationQueue } from '@/lib/client-mutation-queue'
 import { getTaskOccurrenceEditor, updateTaskOccurrenceTimingWithScope, updateTaskOccurrenceWithScope } from '@/components/tasks/recurrence-actions'
 import { RecurrenceScopeDialog } from '@/components/recurrence/recurrence-scope-dialog'
 import type { RecurrenceScope } from '@/lib/recurrence-scope'
@@ -146,6 +148,8 @@ export function TaskDialog({
   const [saving, setSaving] = useState(false)
   const submitting = useRef(false)
   const createdTaskId = useRef<string | null>(null)
+  const createdTaskSnapshot = useRef<TaskWithList | null>(null)
+  const createdScheduleIds = useRef(new Map<number, string>())
   const [saveError, setSaveError] = useState<string | null>(null)
   const [eventDraft, setEventDraft] = useState<EventFormInitialValues | null>(null)
   const [occurrenceInitialValues, setOccurrenceInitialValues] = useState<TaskFormInitialValues | undefined>()
@@ -164,8 +168,12 @@ export function TaskDialog({
   function setOpen(nextOpen: boolean) {
     if (submitting.current) return
     setSaveError(null)
-    createdTaskId.current = null
-    if (nextOpen) setOccurrenceInitialValues(undefined)
+    if (nextOpen) {
+      createdTaskId.current = null
+      createdTaskSnapshot.current = null
+      createdScheduleIds.current.clear()
+      setOccurrenceInitialValues(undefined)
+    }
     if (nextOpen && mode === 'edit') {
       setLoadingTimeBlock(true)
       setTimeBlocks([])
@@ -272,11 +280,9 @@ export function TaskDialog({
     let taskSaved = false
     let organizationChanged = false
     try {
-      const encryptedTitle = await encryptString(values.title, masterKey)
-      const encryptedNotes = values.notes ? await encryptString(values.notes, masterKey) : ''
       const input = {
-        title: encryptedTitle,
-        notes: encryptedNotes,
+        title: values.title,
+        notes: values.notes,
         listId: values.listId,
         categoryId: values.categoryId,
         dueDate: values.dueDate,
@@ -285,7 +291,11 @@ export function TaskDialog({
         repeatRule,
       }
       if (occurrence && task && task.recurrence_rule) {
-        setPendingOccurrenceInput(input)
+        setPendingOccurrenceInput({
+          ...input,
+          title: await encryptString(values.title, masterKey),
+          notes: values.notes ? await encryptString(values.notes, masterKey) : '',
+        })
         if (occurrence.sessionId && occurrence.sessionIndex !== null && occurrence.sessionIndex !== undefined) {
           const plan = values.planTimes[occurrence.sessionIndex]
           if (plan) {
@@ -340,52 +350,148 @@ export function TaskDialog({
         })
       }
       if (visualChange) notifyTasksChanged(visualChange)
-      // A failed Schedule save must retry the existing task, not insert another.
-      const savedTask = mode === 'create' && !createdTaskId.current
-        ? await createTask(input)
-        : await updateTask({ ...input, taskId: createdTaskId.current ?? task!.id })
-
-      if (!savedTask) throw new Error('Task was not saved.')
-      taskSaved = true
-      if (mode === 'create') createdTaskId.current = savedTask.id
-
-      try {
-        if (!repeatRule) {
-          const retainedIds = new Set(planTimes.map((planTime) => planTime.id).filter(Boolean))
-          await Promise.all([
-            ...planTimes.map((planTime) => saveTimeBlock(
-              savedTask.id,
-              planTime.startsAt,
-              planTime.endsAt,
-              planTime.id,
-            )),
-            ...(mode === 'edit'
-              ? timeBlocks
-                .filter((block) => block.id && !retainedIds.has(block.id))
-                .map((block) => removeTimeBlock(block.id!))
-              : []),
-          ])
-          if (mode === 'edit' && !planTimes.length && timeBlocks.some((block) => !block.id)) {
-            await removeTaskTimeBlocks(savedTask.id)
-          }
-        } else {
-          await removeGeneratedRecurringSessions(savedTask.id)
+      const taskId = task?.id ?? createdTaskId.current ?? crypto.randomUUID()
+      if (mode === 'create') createdTaskId.current = taskId
+      const previousTask = task ?? createdTaskSnapshot.current
+      const list = lists.find((candidate) => candidate.id === values.listId) ?? null
+      const category = categories.find((candidate) => candidate.id === values.categoryId) ?? null
+      const optimisticTask: TaskWithList = {
+        id: taskId,
+        user_id: previousTask?.user_id ?? lists[0]?.user_id ?? '',
+        list_id: values.listId,
+        title: values.title,
+        notes: values.notes,
+        completed: previousTask?.completed ?? false,
+        due_date: values.dueDate,
+        due_time: values.dueTime,
+        category_id: values.categoryId,
+        position: previousTask?.position ?? Number.MAX_SAFE_INTEGER,
+        focused: values.focused,
+        stashed: previousTask?.stashed ?? false,
+        recurrence_rule: repeatRule,
+        color: previousTask?.color ?? null,
+        color_source: previousTask?.color_source ?? null,
+        list,
+        category: category ? { id: category.id, list_id: category.list_id, color: category.color ?? null } : null,
+      }
+      const taskChange = { taskId, operation: 'upsert' as const, task: optimisticTask }
+      const scheduledBlocks: AgendaBlock[] = !repeatRule ? planTimes.map((planTime, index) => {
+        const clientId = planTime.id ?? createdScheduleIds.current.get(index) ?? crypto.randomUUID()
+        if (!planTime.id) createdScheduleIds.current.set(index, clientId)
+        return {
+          id: clientId,
+          task_id: taskId,
+          user_id: optimisticTask.user_id,
+          starts_at: planTime.startsAt,
+          ends_at: planTime.endsAt,
+          status: 'scheduled',
+          task: optimisticTask,
         }
-      } catch (cause) {
-        const detail = cause instanceof Error ? ` ${cause.message}` : ''
-        throw new Error(`Task saved, but Schedule couldn't be saved. Try again to finish saving this task.${detail}`)
+      }) : []
+      const retainedIds = new Set(scheduledBlocks.map((block) => block.id))
+      const removedBlocks = !repeatRule
+        ? timeBlocks.filter((block) => block.id && !retainedIds.has(block.id))
+        : []
+      notifyTasksChanged({ ...taskChange, phase: 'optimistic' })
+      for (const block of scheduledBlocks) {
+        notifyPlanTimeChanged('agenda', { action: 'upsert', taskId, block, phase: 'optimistic' })
+      }
+      for (const block of removedBlocks) {
+        notifyPlanTimeChanged('agenda', { action: 'remove', taskId, blockId: block.id, phase: 'optimistic' })
       }
 
-      notifyTasksChanged()
+      let savedTask: TaskWithList | null = null
+      let scheduleFailure: unknown = null
+      await clientMutationQueue.enqueue(`task:${taskId}`, {
+        rollback: () => {
+          if (previousTask) notifyTasksChanged({ taskId, operation: 'upsert', task: previousTask, phase: 'rollback' })
+          else notifyTasksChanged({ taskId, operation: 'delete', phase: 'rollback' })
+          for (const block of scheduledBlocks) {
+            notifyPlanTimeChanged('agenda', { action: 'remove', taskId, blockId: block.id, phase: 'rollback' })
+          }
+          if (previousTask) for (const block of timeBlocks) {
+            if (!block.id) continue
+            notifyPlanTimeChanged('agenda', { action: 'upsert', taskId,
+              block: { ...block, task: previousTask, status: block.status ?? 'scheduled' }, phase: 'rollback' })
+          }
+          for (const block of removedBlocks) {
+            if (!block.id || !previousTask) continue
+            notifyPlanTimeChanged('agenda', { action: 'upsert', taskId,
+              block: { ...block, task: previousTask, status: block.status ?? 'scheduled' }, phase: 'rollback' })
+          }
+        },
+        persist: async () => {
+          // The stable client id lets retries and route changes refer to this same item.
+          const encryptedInput = {
+            ...input,
+            title: await encryptString(values.title, masterKey),
+            notes: values.notes ? await encryptString(values.notes, masterKey) : '',
+          }
+          const persistedTask = mode === 'create' && !createdTaskSnapshot.current
+            ? await createTaskAction({ ...encryptedInput, id: taskId })
+            : await updateTaskAction({ ...encryptedInput, taskId })
+          savedTask = {
+            ...persistedTask,
+            title: values.title,
+            notes: values.notes,
+            list,
+            category: optimisticTask.category,
+          }
+          createdTaskSnapshot.current = savedTask
+          taskSaved = true
+          notifyTasksChanged({ ...taskChange, task: savedTask, phase: 'committed' })
+
+          try {
+            if (!repeatRule) {
+              await Promise.all([
+                ...planTimes.map(async (planTime, index) => {
+                  const block = scheduledBlocks[index]!
+                  const persistedBlock = await saveTimeBlock(taskId, planTime.startsAt, planTime.endsAt,
+                    planTime.id, undefined, false, 5, planTime.id ? undefined : block.id)
+                  notifyPlanTimeChanged('agenda', { action: 'upsert', taskId,
+                    block: { ...block, id: persistedBlock.id, status: persistedBlock.status, task: savedTask! }, phase: 'committed' })
+                }),
+                ...removedBlocks.map(async (block) => {
+                  await removeTimeBlock(block.id!)
+                  notifyPlanTimeChanged('agenda', { action: 'remove', taskId, blockId: block.id, phase: 'committed' })
+                }),
+              ])
+              if (mode === 'edit' && !planTimes.length && timeBlocks.some((block) => !block.id)) {
+                await removeTaskTimeBlocks(taskId)
+              }
+            } else {
+              await removeGeneratedRecurringSessions(taskId)
+              notifyPlanTimeChanged('agenda')
+            }
+          } catch (cause) {
+            scheduleFailure = cause
+            for (const block of scheduledBlocks) {
+              notifyPlanTimeChanged('agenda', { action: 'remove', taskId, blockId: block.id, phase: 'rollback' })
+            }
+            if (previousTask) for (const block of timeBlocks) {
+              if (!block.id) continue
+              notifyPlanTimeChanged('agenda', { action: 'upsert', taskId,
+                block: { ...block, task: savedTask!, status: block.status ?? 'scheduled' }, phase: 'rollback' })
+            }
+            for (const block of removedBlocks) {
+              if (!block.id) continue
+              notifyPlanTimeChanged('agenda', { action: 'upsert', taskId,
+                block: { ...block, task: savedTask!, status: block.status ?? 'scheduled' }, phase: 'rollback' })
+            }
+          }
+        },
+        onFailure: (cause) => toast.error(cause instanceof Error ? cause.message : 'Task could not be saved.'),
+        fields: ['*'],
+      })
+
+      if (!savedTask) throw new Error('Task was not saved.')
+      if (scheduleFailure) {
+        const detail = scheduleFailure instanceof Error ? ` ${scheduleFailure.message}` : ''
+        throw new Error(`Task saved, but Schedule couldn't be saved. Try again to finish saving this task.${detail}`)
+      }
       if (mode === 'create') {
-        const localTask = {
-          ...savedTask,
-          title: values.title,
-          notes: values.notes,
-          list: lists.find((list) => list.id === savedTask.list_id) ?? null,
-        }
-        if (!suppressSuccessToast && !isCreatedTaskVisible(localTask, creationView)) {
-          showTaskCreatedToast(localTask, lists, categories)
+        if (!suppressSuccessToast && !isCreatedTaskVisible(savedTask, creationView)) {
+          showTaskCreatedToast(savedTask, lists, categories)
         }
       }
       submitting.current = false

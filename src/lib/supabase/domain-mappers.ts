@@ -117,6 +117,7 @@ export function toTaskWithList(row: TaskWithListRow): TaskWithList {
     list_id: row.list_id,
     title: required(row.title, 'tasks.title'),
     completed: row.completed,
+    completed_at: row.completed_at ?? null,
     due_date: row.due_date,
     due_time: row.due_time,
     notes: row.notes ?? undefined,

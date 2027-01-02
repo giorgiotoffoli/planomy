@@ -28,27 +28,21 @@ import { getDeadlineTasks } from '@/components/tasks/queries'
 import {
   TASK_ORGANIZATION_CHANGED,
   TASKS_CHANGED,
-  deleteTask,
   notifyTasksChanged,
-  renameTask,
-  updateTaskDueDate,
-  updateTaskNotes,
   taskOrganizationChangeFromEvent,
 } from '@/components/tasks/mutations'
 import { taskVisualMutationFromEvent } from '@/components/tasks/mutations'
 import { LISTS_CHANGED, listMutationFromEvent } from '@/components/lists/mutations'
-import { applyListMutationToList, applyListMutationToTask, applyTaskVisualMutation } from '@/lib/live-mutations'
-import {
-  updateTaskCompleted,
-} from '@/components/tasks/actions'
+import { applyListMutationToList, applyListMutationToTask, applyTaskMutationToTasks } from '@/lib/live-mutations'
+import * as taskActions from '@/components/tasks/actions'
 import { setTaskFocused, setTaskStashed } from '@/components/home/actions'
-import { changeTaskCategory } from '@/components/tasks/mutations'
 import Header from '@/components/layout/header/app-header'
 import CreateTaskDialog from '@/components/tasks/create-task/create-task-dialog'
 import { TaskItem } from '@/components/tasks/task-item/task-item'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import DeadlineSection from './deadline-section'
+import { clientMutationQueue } from '@/lib/client-mutation-queue'
 
 type DeadlinePlannerProps = {
   initialTasks: TaskWithList[]
@@ -310,10 +304,11 @@ export default function DeadlinesPlanner({
     const handleTasksChanged = (event: Event) => {
       const change = taskVisualMutationFromEvent(event)
       if (change) {
+        if (change.phase) loadVersion.current++
         if (!change.occurrenceId) {
-          setTasks((current) =>
-            current?.map((task) => applyTaskVisualMutation(task, change, lists)) ?? null,
-          )
+          setTasks((current) => current
+            ? applyTaskMutationToTasks(current, change, lists).filter(task => Boolean(task.due_date))
+            : null)
         }
         if (!change.phase) refreshForDateOrChange()
         return
@@ -366,32 +361,50 @@ export default function DeadlinesPlanner({
     return result
   }, [categories])
 
-  function updateTask(taskId: string, change: Partial<TaskWithList>) {
-    setTasks((current) =>
-      current?.map((task) =>
-        task.id === taskId ? { ...task, ...change } : task,
-      ) ?? null,
-    )
+  function commitTaskMutation(
+    taskId: string,
+    patch: Partial<TaskWithList>,
+    persist: () => Promise<unknown>,
+    failureMessage: string,
+    afterPersist?: () => void,
+  ) {
+    const before = tasks?.find((candidate) => candidate.id === taskId)
+    if (!before) return Promise.resolve(false)
+    const previous = Object.fromEntries(Object.keys(patch).map(key => [key, before[key as keyof TaskWithList]])) as Partial<TaskWithList>
+    const next = { ...before, ...patch }
+    setTasks((current) => current?.map((task) => task.id === taskId ? next : task) ?? null)
+    notifyTasksChanged({ taskId, operation: 'upsert', task: next, phase: 'optimistic' })
+    let persisted = false
+    return clientMutationQueue.enqueue(`task:${taskId}`, {
+      rollback: () => {
+        setTasks((current) => current?.map((task) => task.id === taskId ? { ...task, ...previous } : task) ?? null)
+        notifyTasksChanged({ taskId, patch: previous, phase: 'rollback' })
+      },
+      persist: async () => {
+        await persist()
+        persisted = true
+        notifyTasksChanged({ taskId, patch, phase: 'committed' })
+        afterPersist?.()
+      },
+      onFailure: (cause) => toast.error(cause instanceof Error ? cause.message : failureMessage),
+      fields: Object.keys(patch),
+    }).then(() => persisted)
   }
 
   async function handleComplete(taskId: string, completed: boolean) {
-    const previous = tasks
     const task = tasks?.find((candidate) => candidate.id === taskId)
     const recurringCompletion = completed && Boolean(task?.recurrence_rule)
-    updateTask(taskId, { completed: recurringCompletion ? false : completed })
-
-    try {
-      const result = await updateTaskCompleted(taskId, completed, localDateKey())
-      if (result.recurring && !result.taskCompleted) {
-        updateTask(taskId, { completed: false })
-      }
-      notifyTasksChanged()
-    } catch (cause) {
-      setTasks(previous)
-      toast.error(
-        cause instanceof Error ? cause.message : 'Change was not saved.',
-      )
-    }
+    let refreshRecurring = false
+    await commitTaskMutation(
+      taskId,
+      { completed: recurringCompletion ? false : completed, ...(completed && !recurringCompletion ? { focused: false } : {}) },
+      async () => {
+        const result = await taskActions.updateTaskCompleted(taskId, completed, localDateKey())
+        refreshRecurring = result.recurring
+      },
+      'Change was not saved.',
+      () => { if (refreshRecurring) notifyTasksChanged() },
+    )
   }
 
   async function handleFocus(taskId: string, focused: boolean) {
@@ -406,99 +419,71 @@ export default function DeadlinesPlanner({
       return
     }
 
-    const previous = tasks
-    updateTask(taskId, { focused })
-    try {
-      await setTaskFocused(taskId, focused)
-      notifyTasksChanged()
-    } catch (cause) {
-      setTasks(previous)
-      toast.error(
-        cause instanceof Error ? cause.message : 'Focus was not changed.',
-      )
-    }
+    await commitTaskMutation(taskId, { focused }, () => setTaskFocused(taskId, focused), 'Focus was not changed.')
   }
 
   async function handleStash(taskId: string, stashed: boolean) {
-    const previous = tasks
-    updateTask(taskId, { stashed, ...(stashed ? { focused: false } : {}) })
-    try {
-      await setTaskStashed(taskId, stashed)
-      notifyTasksChanged()
-    } catch (cause) {
-      setTasks(previous)
-      toast.error(
-        cause instanceof Error ? cause.message : 'Stash change was not saved.',
-      )
-    }
+    await commitTaskMutation(taskId, { stashed, ...(stashed ? { focused: false } : {}) }, () => setTaskStashed(taskId, stashed), 'Stash change was not saved.')
   }
 
   async function handleRename(taskId: string, title: string) {
     if (!masterKey) return
-    const previous = tasks
-    updateTask(taskId, { title })
-    try {
-      await renameTask(taskId, await encryptString(title, masterKey))
-    } catch (cause) {
-      setTasks(previous)
-      toast.error(
-        cause instanceof Error ? cause.message : 'Rename was not saved.',
-      )
-    }
+    await commitTaskMutation(taskId, { title }, async () => {
+      await taskActions.renameTask(taskId, await encryptString(title, masterKey))
+    }, 'Rename was not saved.')
   }
 
   async function handleDueDateChange(taskId: string, dueDate: string) {
-    const previous = tasks
-    updateTask(taskId, { due_date: dueDate || null })
-    try {
-      await updateTaskDueDate(taskId, dueDate)
-    } catch (cause) {
-      setTasks(previous)
-      toast.error(
-        cause instanceof Error ? cause.message : 'Due date was not saved.',
-      )
-    }
+    await commitTaskMutation(taskId, { due_date: dueDate || null, ...(!dueDate ? { due_time: null } : {}) }, () => taskActions.updateTaskDueDate(taskId, dueDate), 'Due date was not saved.')
   }
 
   async function handleNotesChange(taskId: string, notes: string) {
     if (!masterKey) return
-    const previous = tasks
-    updateTask(taskId, { notes })
-    try {
-      await updateTaskNotes(taskId, await encryptString(notes, masterKey))
-    } catch (cause) {
-      setTasks(previous)
-      toast.error(
-        cause instanceof Error ? cause.message : 'Notes were not saved.',
-      )
-    }
+    await commitTaskMutation(taskId, { notes }, async () => {
+      await taskActions.updateTaskNotes(taskId, await encryptString(notes, masterKey))
+    }, 'Notes were not saved.')
   }
 
   async function handleDelete(taskId: string) {
-    const previous = tasks
+    const before = tasks?.find((task) => task.id === taskId)
+    const beforeIndex = tasks?.findIndex((task) => task.id === taskId) ?? -1
+    if (!before) return
     setTasks((current) => current?.filter((task) => task.id !== taskId) ?? null)
-    try {
-      await deleteTask(taskId)
-    } catch (cause) {
-      setTasks(previous)
-      toast.error(
-        cause instanceof Error ? cause.message : 'Task was not deleted.',
-      )
-    }
+    notifyTasksChanged({ taskId, operation: 'delete', phase: 'optimistic' })
+    let persisted = false
+    await clientMutationQueue.enqueue(`task:${taskId}`, {
+      rollback: () => {
+        setTasks((current) => {
+          if (!current) return [before]
+          const found = current.findIndex((task) => task.id === taskId)
+          if (found >= 0) return current.map((task) => task.id === taskId ? before : task)
+          const next = [...current]
+          next.splice(Math.max(0, Math.min(beforeIndex, next.length)), 0, before)
+          return next
+        })
+        notifyTasksChanged({ taskId, operation: 'upsert', task: before, phase: 'rollback' })
+      },
+      persist: async () => {
+        await taskActions.deleteTask(taskId)
+        persisted = true
+        notifyTasksChanged({ taskId, operation: 'delete', phase: 'committed' })
+      },
+      onFailure: (cause) => toast.error(cause instanceof Error ? cause.message : 'Task was not deleted.'),
+      fields: ['*'],
+    })
+    if (persisted) return
   }
 
   async function handleChangeCategory(
     taskId: string,
     categoryId: string | null,
   ) {
-    const previous = tasks
-    updateTask(taskId, { category_id: categoryId })
-    try {
-      await changeTaskCategory(taskId, categoryId)
-    } catch (cause) {
-      setTasks(previous)
-      throw cause
-    }
+    const category = categories.find((candidate) => candidate.id === categoryId)
+    const saved = await commitTaskMutation(taskId, {
+      category_id: categoryId,
+      category: category ? { id: category.id, list_id: category.list_id, color: category.color ?? null } : null,
+    }, () => taskActions.changeTaskCategory(taskId, categoryId), 'Category was not changed.')
+    if (!saved) throw new Error('Category was not changed.')
   }
 
   const taskDialog = (
@@ -570,7 +555,7 @@ export default function DeadlinesPlanner({
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-2">
                 <Button asChild className="rounded-xl bg-primary hover:bg-primary/90">
-                  <Link href="/home">Go to Today</Link>
+                  <Link href="/today">Go to Today</Link>
                 </Button>
                 <CreateTaskDialog
                   creationView={{ type: 'deadlines' }}

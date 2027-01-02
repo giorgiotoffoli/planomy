@@ -238,7 +238,7 @@ function AuthExperience() {
       }
 
       otpVerificationCompleted.current = true
-      router.replace('/home')
+      router.replace('/today')
     } finally {
       otpVerificationInFlight.current = false
       setIsVerifyingOtp(false)

@@ -20,8 +20,8 @@ export async function GET(request: Request) {
 
   const destination = googleSignup
     ? '/onboarding?google_signup=1'
-    : next === '/home'
-      ? '/home'
+    : next === '/home' || next === '/today'
+      ? '/today'
       : '/onboarding'
 
   return NextResponse.redirect(new URL(destination, url.origin))

@@ -14,6 +14,7 @@ interface TaskSortSelectProps {
   value: TaskSortOption
   onValueChange: (value: TaskSortOption) => void
   iconOnlyOnMobile?: boolean
+  manualLabel?: string
 }
 
 const sortLabels: Record<TaskSortOption, string> = {
@@ -30,8 +31,9 @@ export default function TaskSortSelect({
   value,
   onValueChange,
   iconOnlyOnMobile = false,
+  manualLabel = sortLabels.manual,
 }: TaskSortSelectProps) {
-  const sortLabel = sortLabels[value]
+  const sortLabel = value === 'manual' ? manualLabel : sortLabels[value]
 
   return (
     <Select value={value} onValueChange={onValueChange}>
@@ -55,7 +57,7 @@ export default function TaskSortSelect({
         )}
       </SelectTrigger>
       <SelectContent align="end">
-        <SelectItem value="manual">Manual order</SelectItem>
+        <SelectItem value="manual">{manualLabel}</SelectItem>
         <SelectItem value="created-desc">Created: newest</SelectItem>
         <SelectItem value="created-asc">Created: oldest</SelectItem>
         <SelectItem value="due-date-asc">Due date: earliest</SelectItem>

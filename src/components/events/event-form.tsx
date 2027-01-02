@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { CalendarDays, Clock3, FolderOpen, MapPin, NotebookPen, Palette, Repeat, Sun, Tag, Type } from 'lucide-react'
 import type { CalendarEventWithList, Category, List, RecurrenceRule, RecurrenceWeekdayTime } from '@/types'
-import type { ListColor } from '@/lib/list-colors'
+import type { ItemColorSource, ListColor } from '@/lib/list-colors'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -27,6 +27,8 @@ export type EventFormValues = {
   listId: string | null
   categoryId: string | null
   color: ListColor | null
+  colorSource: ItemColorSource | null
+  automaticColor: ListColor | null
   showInUpcoming: boolean
   allDay: boolean
   startsAt: string | null
@@ -45,6 +47,8 @@ export type EventFormInitialValues = {
   listId?: string | null
   categoryId?: string | null
   color?: ListColor | null
+  colorSource?: ItemColorSource | null
+  automaticColor?: ListColor | null
   showInUpcoming?: boolean
   allDay?: boolean
   startsAt?: string
@@ -183,7 +187,9 @@ function initialValues(
       location: event.location ?? '',
       listId: event.list_id ?? initialListId,
       categoryId: event.category_id ?? null,
-      color: event.color ?? null,
+      color: event.color_source === 'automatic' ? null : event.color ?? null,
+      colorSource: event.color_source ?? null,
+      automaticColor: event.color_source === 'automatic' ? event.color ?? null : null,
       showInUpcoming: event.show_in_upcoming ?? true,
       allDay: true,
       startsOn: event.starts_on ?? localDateKey(),
@@ -212,7 +218,9 @@ function initialValues(
     location: event?.location ?? '',
     listId: event?.list_id ?? initialListId,
     categoryId: event?.category_id ?? null,
-    color: event?.color ?? null,
+    color: event?.color_source === 'automatic' ? null : event?.color ?? null,
+    colorSource: event?.color_source ?? null,
+    automaticColor: event?.color_source === 'automatic' ? event.color ?? null : null,
     showInUpcoming: event?.show_in_upcoming ?? true,
     allDay: false,
     startsOn: startParts.date,
@@ -260,6 +268,8 @@ export default function EventForm({
   const [listId, setListId] = useState(initial.listId)
   const [categoryId, setCategoryId] = useState(initial.categoryId ?? null)
   const [color, setColor] = useState<ListColor | null>(initial.color ?? null)
+  const [colorSource, setColorSource] = useState<ItemColorSource | null>(initial.colorSource ?? null)
+  const [automaticColor] = useState<ListColor | null>(initial.automaticColor ?? null)
   const [showInUpcoming, setShowInUpcoming] = useState(initial.showInUpcoming ?? true)
   const [allDay, setAllDay] = useState(initial.allDay)
   const [startsOn, setStartsOn] = useState(initial.startsOn)
@@ -302,6 +312,11 @@ export default function EventForm({
     const nextListId = value === '__none__' ? null : value
     setListId(nextListId)
     if (nextListId !== listId) setCategoryId(null)
+  }
+
+  function changeColor(value: ListColor | null) {
+    setColor(value)
+    setColorSource(value ? 'explicit' : automaticColor ? 'automatic' : null)
   }
 
   function toggleWeekday(day: number) {
@@ -395,6 +410,7 @@ export default function EventForm({
         } satisfies RecurrenceRule
 
     let next: EventFormValues
+    const savedColor = colorSource === 'automatic' ? automaticColor : color
     if (allDay) {
       if (!isDateKey(endsOn) || endsOn <= startsOn) {
         setLocalError('All-day events need an end date after the start date.')
@@ -406,7 +422,9 @@ export default function EventForm({
         location,
         listId,
         categoryId: listId ? categoryId : null,
-        color,
+        color: savedColor,
+        colorSource,
+        automaticColor,
         showInUpcoming,
         allDay: true,
         startsAt: null,
@@ -429,7 +447,9 @@ export default function EventForm({
         location,
         listId,
         categoryId: listId ? categoryId : null,
-        color,
+        color: savedColor,
+        colorSource,
+        automaticColor,
         showInUpcoming,
         allDay: false,
         startsAt: start,
@@ -580,7 +600,7 @@ export default function EventForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2"><label htmlFor="event-list" className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><FolderOpen className="size-4" aria-hidden="true" />List</label><Select value={listId ?? '__none__'} onValueChange={changeList} disabled={disabled}><SelectTrigger id="event-list"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__none__">Unsorted</SelectItem>{lists.map((list) => <SelectItem key={list.id} value={list.id}><ListEmoji emoji={list.emoji} />{list.title}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-2"><label htmlFor="event-category" className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Tag className="size-4" aria-hidden="true" />Category</label><Select value={categoryId ?? '__none__'} onValueChange={(value) => setCategoryId(value === '__none__' ? null : value)} disabled={disabled || !listId}><SelectTrigger id="event-category"><SelectValue placeholder={listId ? 'Uncategorized' : 'Choose a list first'} /></SelectTrigger><SelectContent><SelectItem value="__none__">Uncategorized</SelectItem>{availableCategories.map((category) => <SelectItem key={category.id} value={category.id}>{category.title}</SelectItem>)}</SelectContent></Select></div>
-            <div className="space-y-2"><span className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Palette className="size-4" aria-hidden="true" />Color</span><ItemColorPicker value={color} listColor={inheritedColor} automaticLabel="Automatic" disabled={disabled} onChange={setColor} /></div>
+            <div className="space-y-2"><span className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Palette className="size-4" aria-hidden="true" />Color</span><ItemColorPicker value={color} listColor={inheritedColor} automaticLabel="Automatic" disabled={disabled} onChange={changeColor} /></div>
             <div className="space-y-2 sm:col-span-2"><label htmlFor="event-location" className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><MapPin className="size-4" aria-hidden="true" />Location</label><Input id="event-location" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Add a location" disabled={disabled} /></div>
           </div>
           <div className="rounded-xl border border-border/60 bg-muted/20 p-3"><label className="flex items-start gap-3 text-sm"><Checkbox checked={showInUpcoming} onCheckedChange={(checked) => setShowInUpcoming(checked === true)} disabled={disabled} /><span className="min-w-0"><span className="flex items-center gap-2 font-medium"><Sun className="size-4 text-muted-foreground" aria-hidden="true" />Show in Today’s Upcoming</span><span className="mt-0.5 block text-xs text-muted-foreground">Keep this event in Today’s Upcoming section. It will remain on the Calendar.</span></span></label></div>

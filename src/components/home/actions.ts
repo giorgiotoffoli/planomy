@@ -36,7 +36,7 @@ export async function setTaskFocused(taskId: string, focused: boolean) {
 
   if (error) throw focusError(error)
 
-  revalidatePath('/home')
+  revalidatePath('/today')
 }
 
 export async function setTaskStashed(taskId: string, stashed: boolean) {
@@ -49,7 +49,7 @@ export async function setTaskStashed(taskId: string, stashed: boolean) {
 
   if (error) throw new Error(error.message)
 
-  revalidatePath('/home')
+  revalidatePath('/today')
 }
 
 export async function setHomeSourceVisibility(

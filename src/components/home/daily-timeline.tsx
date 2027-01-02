@@ -23,6 +23,8 @@ import {
 import { chooseAutomaticListColor, listColorCssValue, PLANOMY_LIST_COLORS, resolveTimelineColor, type ItemColorSource, type ListColor } from '@/lib/list-colors'
 import { isMissedSession } from '@/lib/recurrence'
 import type { AgendaBlock, CalendarEventWithList, TaskWithList } from '@/types'
+import { TimelineReminderPin } from '@/components/reminders/timeline-reminders'
+import type { Reminder } from '@/lib/reminders'
 import styles from './home-timeline.module.css'
 
 type Timeline = ReturnType<typeof projectHomeTimeline>
@@ -555,10 +557,11 @@ function ActivityMenu({ title, onRename, resizable, children }: {
   )
 }
 
-function ScheduledTask({ block, item, timeFormat, onComplete, onEdit, onAnytime, onUnscheduled, onRename, busy, resizable, editingTitle, onRenameSave, onRenameCancel, onRenameDetails }: {
+function ScheduledTask({ block, item, timeFormat, reminders, onComplete, onEdit, onAnytime, onUnscheduled, onRename, busy, resizable, editingTitle, onRenameSave, onRenameCancel, onRenameDetails }: {
   block: AgendaBlock
   item: TimelineActivity
   timeFormat: TimeFormat
+  reminders?: readonly Reminder[]
   onComplete: (block: AgendaBlock) => void
   onEdit: (block: AgendaBlock) => void
   onAnytime: (block: AgendaBlock) => void
@@ -581,6 +584,7 @@ function ScheduledTask({ block, item, timeFormat, onComplete, onEdit, onAnytime,
             onToggleComplete={() => onComplete(block)} onOpen={() => onEdit(block)} />
         </CommitmentFace>
       </div>}
+      {editingTitle === null && <TimelineReminderPin reminders={reminders} timeFormat={timeFormat} />}
       {block.id && !busy && editingTitle === null && <ActivityMenu title={block.task.title} onRename={onRename} resizable={resizable}>
         <DropdownMenuItem onSelect={() => onAnytime(block)}><ArrowDownToLine aria-hidden="true" /> Move to Anytime</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onUnscheduled(block)}><Inbox aria-hidden="true" /> Move to Unscheduled</DropdownMenuItem>
@@ -707,8 +711,9 @@ type TimelineGesture = {
   | { kind: 'resize'; item: TimelineActivity; edge: 'start' | 'end'; initialInstant: number; itemHeight: number }
 )
 
-export function DailyTimeline({ timeline, day, trackRef, dragPointer, clock, timeFormat, onEvent, onComplete, onEdit, onAnytime, onUnscheduled, onCreate, onResize, onRename, onOpenDetails, renaming, onRenameRequest, onCancelRename, isBusy }: {
+export function DailyTimeline({ timeline, reminderBadges, day, trackRef, dragPointer, clock, timeFormat, onEvent, onComplete, onEdit, onAnytime, onUnscheduled, onCreate, onResize, onRename, onOpenDetails, renaming, onRenameRequest, onCancelRename, isBusy }: {
   timeline: Timeline
+  reminderBadges?: ReadonlyMap<string, Reminder[]>
   day: string
   trackRef: RefObject<HTMLDivElement | null>
   dragPointer: RefObject<{ x: number; y: number } | null>
@@ -1263,7 +1268,7 @@ export function DailyTimeline({ timeline, day, trackRef, dragPointer, clock, tim
           resizable={resizable} editingTitle={renaming?.id === item.id ? title : null}
           onRenameStart={() => onRenameRequest(item)} onRenameSave={value => onRename(item, value)}
           onRenameCancel={onCancelRename} onRenameDetails={value => onOpenDetails(item, value)} /> : <>
-          <ScheduledTask block={item.block} item={item} timeFormat={timeFormat} busy={taskBusy} resizable={resizable}
+          <ScheduledTask block={item.block} item={item} timeFormat={timeFormat} reminders={reminderBadges?.get(item.id)} busy={taskBusy} resizable={resizable}
             onComplete={onComplete} onEdit={onEdit} onAnytime={onAnytime} onUnscheduled={onUnscheduled}
             onRename={() => onRenameRequest(item)} editingTitle={renaming?.id === item.id ? title : null}
             onRenameSave={value => onRename(item, value)} onRenameCancel={onCancelRename}

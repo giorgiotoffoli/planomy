@@ -12,6 +12,7 @@ import { recurrenceScopeOptionsForWeekday } from '@/lib/recurrence-scope'
 import { normalizeRecurrenceRule, recurrenceWeekdayName } from '@/lib/recurrence'
 import { localDateAndTime } from '@/lib/events'
 import type { EventVisualMutation } from '@/lib/live-mutations'
+import { clientMutationQueue } from '@/lib/client-mutation-queue'
 import { createEvent, deleteEvent, deleteEventOccurrenceWithScope, updateEvent, updateEventOccurrenceWithScope } from './actions'
 import { notifyEventsChanged } from './mutations'
 import EventForm, { type EventFormInitialValues, type EventFormSeed, type EventFormValues } from './event-form'
@@ -29,6 +30,7 @@ async function encryptedInput(values: EventFormValues, masterKey: Uint8Array) {
     listId: values.listId,
     categoryId: values.categoryId,
     color: values.color,
+    colorSource: values.colorSource,
     showInUpcoming: values.showInUpcoming,
     timeZone: values.timeZone,
     recurrenceRule: values.recurrenceRule,
@@ -103,11 +105,13 @@ export default function EventDialog({
   const [scopeAction, setScopeAction] = useState<'edit' | 'delete' | null>(null)
   const [pendingValues, setPendingValues] = useState<EventFormValues | null>(null)
   const submitting = useRef(false)
+  const createdEventId = useRef<string | null>(null)
   const open = controlledOpen ?? internalOpen
   const isEdit = Boolean(event)
 
   function updateOpen(next: boolean) {
     setError(null)
+    if (!next) createdEventId.current = null
     if (controlledOpen === undefined) setInternalOpen(next)
     controlledOnOpenChange?.(next)
   }
@@ -126,62 +130,96 @@ export default function EventDialog({
     submitting.current = true
     setSaving(true)
     setError(null)
-    const visualChange: EventVisualMutation | null = event && (
-      values.listId !== event.list_id ||
-      values.categoryId !== (event.category_id ?? null) ||
-      values.color !== (event.color ?? null) ||
-      values.showInUpcoming !== (event.show_in_upcoming ?? true)
-    )
+    const eventId = event?.id ?? (createdEventId.current ??= crypto.randomUUID())
+    const selectedList = lists.find((list) => list.id === values.listId) ?? null
+    const selectedCategory = categories.find((category) => category.id === values.categoryId) ?? null
+    const startsAt = values.allDay ? null : new Date(values.startsAt!).toISOString()
+    const endsAt = values.allDay ? null : values.endsAt ? new Date(values.endsAt).toISOString() : null
+    const optimisticEvent: CalendarEventWithList = {
+      id: eventId,
+      user_id: event?.user_id ?? lists[0]?.user_id ?? '',
+      list_id: values.listId,
+      category_id: values.categoryId,
+      title: values.title,
+      description: values.description,
+      location: values.location,
+      color: values.color,
+      color_source: values.colorSource,
+      all_day: values.allDay,
+      starts_at: startsAt,
+      ends_at: endsAt,
+      starts_on: values.allDay ? values.startsOn! : null,
+      ends_on: values.allDay ? values.endsOn! : null,
+      time_zone: values.timeZone,
+      recurrence_rule: values.recurrenceRule,
+      show_in_upcoming: values.showInUpcoming,
+      show_in_list: event?.show_in_list ?? true,
+      created_at: event?.created_at ?? new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      list: selectedList,
+      ...(selectedCategory ? { category: { id: selectedCategory.id, list_id: selectedCategory.list_id, color: selectedCategory.color ?? null } } : { category: null }),
+      ...(event?.source_event_id ? { source_event_id: event.source_event_id } : {}),
+      ...(event?.occurrence_key ? { occurrence_key: event.occurrence_key } : {}),
+    }
+    const commonChange: Omit<EventVisualMutation, 'operation' | 'event' | 'patch' | 'phase'> = {
+      eventId,
+      sourceEventId: event?.source_event_id ?? eventId,
+      occurrenceKey: event?.occurrence_key ?? null,
+      scope,
+    }
+    const visualChange: EventVisualMutation = event?.occurrence_key && scope !== 'this'
       ? {
-          eventId: event.id,
-          sourceEventId: event.source_event_id,
-          occurrenceKey: event.occurrence_key,
-          listId: values.listId,
-          categoryId: values.categoryId,
-          color: values.color,
-          showInUpcoming: values.showInUpcoming,
-          category: values.categoryId
-            ? (() => {
-                const selected = categories.find((category) => category.id === values.categoryId)
-                return selected
-                  ? { id: selected.id, list_id: selected.list_id, color: selected.color ?? null }
-                  : null
-              })()
-            : null,
-          scope,
+          ...commonChange,
+          patch: {
+            title: values.title,
+            description: values.description,
+            location: values.location,
+            list_id: values.listId,
+            category_id: values.categoryId,
+            color: values.color,
+            color_source: values.colorSource,
+            all_day: values.allDay,
+            starts_at: startsAt,
+            ends_at: endsAt,
+            starts_on: values.allDay ? values.startsOn! : null,
+            ends_on: values.allDay ? values.endsOn! : null,
+            time_zone: values.timeZone,
+            recurrence_rule: values.recurrenceRule,
+            show_in_upcoming: values.showInUpcoming,
+          },
           phase: 'optimistic',
         }
-      : null
-    if (visualChange) notifyEventsChanged(visualChange)
+      : { ...commonChange, operation: 'upsert', event: optimisticEvent, phase: 'optimistic' }
+    notifyEventsChanged(visualChange)
     try {
-      const input = await encryptedInput(values, masterKey)
-      if (event?.occurrence_key && event.source_event_id) {
-        await updateEventOccurrenceWithScope({ ...input, eventId: event.source_event_id, occurrenceKey: event.occurrence_key }, scope)
-      } else if (event) {
-        await updateEvent({ ...input, eventId: event.id })
-      } else {
-        await createEvent(input)
-      }
-      notifyEventsChanged()
+      let persisted = false
+      await clientMutationQueue.enqueue(`event:${commonChange.sourceEventId}` , {
+        rollback: () => {
+          if (event) notifyEventsChanged({ ...commonChange, operation: 'upsert', event, phase: 'rollback' })
+          else notifyEventsChanged({ eventId, operation: 'delete', phase: 'rollback' })
+          notifyEventsChanged()
+        },
+        persist: async () => {
+          const input = await encryptedInput(values, masterKey)
+          if (event?.occurrence_key && event.source_event_id) {
+            await updateEventOccurrenceWithScope({ ...input, eventId: event.source_event_id, occurrenceKey: event.occurrence_key }, scope)
+          } else if (event) {
+            await updateEvent({ ...input, eventId: event.id })
+          } else {
+            await createEvent({ ...input, id: eventId })
+          }
+          persisted = true
+          notifyEventsChanged({ ...visualChange, phase: 'committed' })
+        },
+        onFailure: (cause) => setError(cause instanceof Error ? cause.message : 'Event could not be saved. Try again.'),
+        fields: ['title', 'description', 'location', 'list_id', 'category_id', 'color', 'color_source', 'all_day', 'starts_at', 'ends_at', 'starts_on', 'ends_on', 'time_zone', 'recurrence_rule', 'show_in_upcoming'],
+      })
+      if (!persisted) return false
       if (!suppressSuccessToast) toast.success(isEdit ? 'Event updated' : 'Event added')
       updateOpen(false)
       onSaved?.()
       return true
     } catch (cause) {
-      if (visualChange && event) {
-        notifyEventsChanged({
-          eventId: event.id,
-          sourceEventId: event.source_event_id,
-          occurrenceKey: event.occurrence_key,
-          listId: event.list_id,
-          categoryId: event.category_id ?? null,
-          color: event.color ?? null,
-          showInUpcoming: event.show_in_upcoming ?? true,
-          category: event.category ?? null,
-          scope,
-          phase: 'rollback',
-        })
-      }
       setError(cause instanceof Error ? cause.message : 'Event could not be saved. Try again.')
       return false
     } finally {
@@ -210,12 +248,43 @@ export default function EventDialog({
     submitting.current = true
     setSaving(true)
     try {
-      if (event.occurrence_key && event.source_event_id) {
-        await deleteEventOccurrenceWithScope(event.source_event_id, event.occurrence_key, scope)
-      } else {
-        await deleteEvent(event.id)
+      const eventId = event.source_event_id ?? event.id
+      const change: EventVisualMutation = {
+        eventId: event.id,
+        sourceEventId: eventId,
+        occurrenceKey: event.occurrence_key ?? null,
+        scope,
+        operation: 'delete',
       }
-      notifyEventsChanged()
+      notifyEventsChanged({ ...change, phase: 'optimistic' })
+      let persisted = false
+      await clientMutationQueue.enqueue(`event:${eventId}`, {
+        rollback: () => {
+          notifyEventsChanged({
+            eventId: event.id,
+            sourceEventId: eventId,
+            occurrenceKey: event.occurrence_key ?? null,
+            scope,
+            operation: 'upsert',
+            event,
+            phase: 'rollback',
+          })
+          // A recurring range may have removed several visible occurrences. Reconcile those snapshots on failure.
+          notifyEventsChanged()
+        },
+        persist: async () => {
+          if (event.occurrence_key && event.source_event_id) {
+            await deleteEventOccurrenceWithScope(event.source_event_id, event.occurrence_key, scope)
+          } else {
+            await deleteEvent(event.id)
+          }
+          persisted = true
+          notifyEventsChanged({ ...change, phase: 'committed' })
+        },
+        onFailure: (cause) => setError(cause instanceof Error ? cause.message : 'Event could not be deleted.'),
+        fields: ['*'],
+      })
+      if (!persisted) return false
       toast.success(event.occurrence_key ? 'Event occurrence deleted' : 'Event deleted')
       updateOpen(false)
       return true

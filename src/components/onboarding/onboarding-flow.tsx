@@ -135,7 +135,7 @@ export default function OnboardingFlow({
     setCompletionError(null)
     try {
       await completeOnboarding()
-      router.replace('/home')
+      router.replace('/today')
       router.refresh()
     } catch (error) {
       setCompletionError(

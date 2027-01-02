@@ -1,6 +1,6 @@
 'use client'
 
-import { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { deleteList } from '../actions'
 import { List } from '@/types'
 
@@ -16,17 +16,23 @@ import {
   AlertDialogTrigger,
   AlertDialogMedia,
 } from '@/components/ui/alert-dialog'
+import { toast } from 'sonner'
 import { Trash2 } from 'lucide-react'
 
 export function DeleteListDialog({
   children,
   list,
+  onDeleted,
 }: {
   children: ReactNode
   list: List
+  onDeleted?: () => void
 }) {
+  const [open, setOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
   return (
-    <AlertDialog>
+    <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -35,18 +41,34 @@ export function DeleteListDialog({
           </AlertDialogMedia>
           <AlertDialogTitle>Delete List?</AlertDialogTitle>
           <AlertDialogDescription>
-            This will permanently delete{' '}
-            <span className="font-semibold">{list.title}</span> and all tasks
-            inside of it.
+            Delete <span className="font-semibold">{list.title}</span>?
+            {onDeleted ? ' Its tasks will move to Inbox. Its calendar events will stay on the calendar.' : ' Its tasks will also be deleted.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            onClick={() => deleteList(list.id)}
+            disabled={deleting}
+            onClick={async event => {
+              if (!onDeleted) {
+                await deleteList(list.id)
+                return
+              }
+              event.preventDefault()
+              setDeleting(true)
+              try {
+                await deleteList(list.id, true)
+                setOpen(false)
+                onDeleted()
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : 'List could not be deleted.')
+              } finally {
+                setDeleting(false)
+              }
+            }}
           >
-            Confirm
+            {deleting ? 'Deleting…' : 'Confirm'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

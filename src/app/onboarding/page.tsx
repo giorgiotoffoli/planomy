@@ -13,7 +13,7 @@ export default async function OnboardingPage({
   const googleSignup = googleSignupParam === '1'
   const state = await getOnboardingState()
 
-  if (state.complete && !googleSignup) redirect('/home')
+  if (state.complete && !googleSignup) redirect('/today')
 
   return (
     <E2EEProvider userId={state.userId}>

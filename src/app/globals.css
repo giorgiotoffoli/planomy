@@ -373,6 +373,16 @@ html.dark {
   font-family: var(--font-inter-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
+.calendar-page .planomy-calendar {
+  --calendar-canvas: var(--background);
+}
+
+@media (min-width: 48rem) {
+  .calendar-page .fc-scroller-liquid-absolute {
+    padding-bottom: var(--workspace-dock-clearance, 0px);
+  }
+}
+
 .planomy-calendar .fc,
 .planomy-calendar .fc-view-harness {
   height: 100%;

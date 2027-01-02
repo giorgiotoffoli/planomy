@@ -10,10 +10,10 @@ import { decryptString, encryptString } from '@/lib/crypto/e2ee'
 import { clearTaskFocusOnCompletion, localDateKey, previousDateKey } from '@/lib/today'
 import { applyTaskOrganizationChange } from '@/lib/tasks'
 import { getTodayData, removeTaskFromDay, selectTaskForDay, setTaskFocused } from './actions'
-import { TASK_ORGANIZATION_CHANGED, TASKS_CHANGED, deleteTask, notifyTasksChanged, renameTask, taskOrganizationChangeFromEvent, updateTaskCompleted, updateTaskDueDate, updateTaskNotes } from '@/components/tasks/mutations'
-import { taskVisualMutationFromEvent } from '@/components/tasks/mutations'
+import { TASK_ORGANIZATION_CHANGED, TASKS_CHANGED, notifyTasksChanged, taskOrganizationChangeFromEvent, taskVisualMutationFromEvent } from '@/components/tasks/mutations'
+import { deleteTask as deleteTaskAction, renameTask as renameTaskAction, updateTaskCompleted as updateTaskCompletedAction, updateTaskDueDate as updateTaskDueDateAction, updateTaskNotes as updateTaskNotesAction } from '@/components/tasks/actions'
 import { LISTS_CHANGED, listMutationFromEvent } from '@/components/lists/mutations'
-import { applyListMutationToList, applyListMutationToTask, applyTaskVisualMutation } from '@/lib/live-mutations'
+import { applyListMutationToList, applyListMutationToTask, applyTaskMutationToTasks } from '@/lib/live-mutations'
 import Header from '@/components/layout/header/app-header'
 import { TaskItem } from '@/components/tasks/task-item/task-item'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import CreateTaskDialog from '@/components/tasks/create-task/create-task-dialog'
+import { clientMutationQueue } from '@/lib/client-mutation-queue'
 
 type LoadedData = { tasks: TaskWithList[]; selections: DailySelection[] }
 
@@ -33,10 +34,13 @@ export default function TodayPlanner({ encryptedLists }: { encryptedLists: List[
   const [pickerOpen, setPickerOpen] = useState(false)
   const [retrySelection, setRetrySelection] = useState<string | null>(null)
   const loadVersion = useRef(0)
+  const loadCount = useRef(0)
+  const staleLoadPending = useRef(false)
 
   const load = useCallback(async (activeDay: string) => {
     if (!masterKey) return
     const version = ++loadVersion.current
+    loadCount.current++
     setError(null)
     try {
       const result = await getTodayData(activeDay)
@@ -61,8 +65,25 @@ export default function TodayPlanner({ encryptedLists }: { encryptedLists: List[
       }
     } catch (cause) {
       if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : 'Today could not be loaded.')
+    } finally {
+      loadCount.current = Math.max(0, loadCount.current - 1)
     }
   }, [encryptedLists, masterKey])
+
+  const reconcileInFlightLoad = useCallback((phase?: 'optimistic' | 'committed' | 'rollback') => {
+    if (!phase) return
+    if (phase === 'optimistic') {
+      if (loadCount.current > 0) {
+        staleLoadPending.current = true
+        loadVersion.current++
+      }
+      return
+    }
+    if (staleLoadPending.current || loadCount.current > 0) {
+      staleLoadPending.current = false
+      void load(day)
+    }
+  }, [day, load])
 
   useEffect(() => {
     const timeout = window.setTimeout(() => load(day), 0)
@@ -86,16 +107,28 @@ export default function TodayPlanner({ encryptedLists }: { encryptedLists: List[
           applyTaskOrganizationChange(task, lists, change),
         ),
       }))
+      reconcileInFlightLoad('committed')
     }
     const handleTasksChanged = (event: Event) => {
       const change = taskVisualMutationFromEvent(event)
       if (change) {
-        if (!change.occurrenceId) {
-          setData((current) => current && ({
-            ...current,
-            tasks: current.tasks.map((task) => applyTaskVisualMutation(task, change, lists)),
-          }))
-        }
+        reconcileInFlightLoad(change.phase)
+        setData(current => {
+          if (!current) return current
+          const shouldUpsert = change.operation !== 'upsert' || Boolean(change.day || change.task?.due_date)
+            || current.tasks.some(task => task.id === change.taskId)
+          const tasks = change.occurrenceId || !shouldUpsert
+            ? current.tasks
+            : applyTaskMutationToTasks(current.tasks, change, lists)
+          const selections = change.operation === 'delete'
+            ? current.selections.filter(selection => selection.task_id !== change.taskId)
+            : change.day !== undefined
+              ? change.selected
+                ? [...current.selections.filter(selection => !(selection.task_id === change.taskId && selection.selected_date === change.day)), { task_id: change.taskId, selected_date: change.day, focused: change.focused ?? false }]
+                : current.selections.filter(selection => !(selection.task_id === change.taskId && selection.selected_date === change.day))
+              : current.selections
+          return { ...current, tasks, selections }
+        })
         if (!change.phase) refreshDay()
         return
       }
@@ -112,6 +145,7 @@ export default function TodayPlanner({ encryptedLists }: { encryptedLists: List[
         ...current,
         tasks: current.tasks.map((task) => applyListMutationToTask(task, change)),
       }))
+      reconcileInFlightLoad(change.phase)
       if (!change.phase) refreshDay()
     }
     window.addEventListener(TASKS_CHANGED, handleTasksChanged)
@@ -120,7 +154,7 @@ export default function TodayPlanner({ encryptedLists }: { encryptedLists: List[
     window.addEventListener('focus', refreshDay)
     document.addEventListener('visibilitychange', onVisibility)
     return () => { window.removeEventListener(TASKS_CHANGED, handleTasksChanged); window.removeEventListener(LISTS_CHANGED, handleListsChanged); window.removeEventListener(TASK_ORGANIZATION_CHANGED, organizationChanged); window.clearInterval(interval); window.removeEventListener('focus', refreshDay); document.removeEventListener('visibilitychange', onVisibility) }
-  }, [day, lists, load])
+  }, [day, lists, load, reconcileInFlightLoad])
 
   const todaySelections = useMemo(() => new Map(data?.selections.filter(s => s.selected_date === day).map(s => [s.task_id, s]) ?? []), [data, day])
   const yesterdayIds = useMemo(() => new Set(data?.selections.filter(s => s.selected_date === previousDateKey(day)).map(s => s.task_id) ?? []), [data, day])
@@ -131,81 +165,119 @@ export default function TodayPlanner({ encryptedLists }: { encryptedLists: List[
   const suggestions = incomplete.filter(task => task.due_date && task.due_date <= day && !todaySelections.has(task.id) && !yesterdaySet.has(task.id))
   const completed = data?.tasks.filter(task => task.completed && todaySelections.has(task.id)) ?? []
 
-  function updateTask(taskId: string, change: Partial<TaskWithList>) {
-    setData(current => current && ({ ...current, tasks: current.tasks.map(task => task.id === taskId ? { ...task, ...change } : task) }))
+  function optimisticTask(taskId: string, change: Partial<TaskWithList>, operation: () => Promise<unknown>) {
+    const task = data?.tasks.find(candidate => candidate.id === taskId)
+    if (!task) return
+    const previous = Object.fromEntries(Object.keys(change).map(key => [key, task[key as keyof TaskWithList]])) as Partial<TaskWithList>
+    const mutation = { taskId, patch: change }
+    notifyTasksChanged({ ...mutation, phase: 'optimistic' })
+    void clientMutationQueue.enqueue(`task:${taskId}`, {
+      rollback: () => notifyTasksChanged({ ...mutation, patch: previous, phase: 'rollback' }),
+      persist: async () => {
+        await operation()
+        notifyTasksChanged({ ...mutation, phase: 'committed' })
+      },
+      onFailure: cause => toast.error(cause instanceof Error ? cause.message : 'Change was not saved'),
+      fields: Object.keys(change),
+    })
   }
-  async function optimisticTask(taskId: string, change: Partial<TaskWithList>, operation: () => Promise<unknown>) {
-    loadVersion.current++
-    const previous = data
-    updateTask(taskId, change)
-    try { await operation() } catch (cause) { setData(previous); toast.error(cause instanceof Error ? cause.message : 'Change was not saved') }
+  function deleteTaskOptimistically(taskId: string) {
+    const task = data?.tasks.find(candidate => candidate.id === taskId)
+    if (!task) return
+    const mutation = { taskId, operation: 'delete' as const }
+    notifyTasksChanged({ ...mutation, phase: 'optimistic' })
+    void clientMutationQueue.enqueue(`task:${taskId}`, {
+      rollback: () => notifyTasksChanged({ taskId, operation: 'upsert', task, phase: 'rollback' }),
+      persist: async () => {
+        await deleteTaskAction(taskId)
+        notifyTasksChanged({ ...mutation, phase: 'committed' })
+      },
+      onFailure: cause => toast.error(cause instanceof Error ? cause.message : 'Task could not be deleted.'),
+      fields: ['*'],
+    })
   }
-  async function completeTask(taskId: string, completed: boolean) {
-    loadVersion.current++
-    const previous = data
+  function completeTask(taskId: string, completed: boolean) {
     const task = data?.tasks.find((candidate) => candidate.id === taskId)
+    if (!task) return
     const recurringCompletion = completed && Boolean(task?.recurrence_rule)
-    setData(current => current && ({
-      ...current,
-      tasks: current.tasks.map(task => task.id === taskId
-        ? { ...task, completed: recurringCompletion ? false : completed }
-        : task),
+    const previousFocused = todaySelections.get(taskId)?.focused ?? false
+    const optimisticPatch = { completed: recurringCompletion ? false : completed, ...(completed && !recurringCompletion ? { focused: false } : {}) }
+    const mutation = { taskId, patch: optimisticPatch }
+    notifyTasksChanged({ ...mutation, phase: 'optimistic' })
+    setData(current => current && ({ ...current,
       selections: clearTaskFocusOnCompletion(current.selections, taskId, completed),
     }))
-
-    try {
-      const result = await updateTaskCompleted(taskId, completed, localDateKey())
-      if (result.recurring && !result.taskCompleted) {
-        setData(current => current && ({
-          ...current,
-          tasks: current.tasks.map(task => task.id === taskId ? { ...task, completed: false } : task),
+    void clientMutationQueue.enqueue(`task:${taskId}`, {
+      rollback: () => {
+        const previousPatch = { completed: task.completed, focused: task.focused }
+        notifyTasksChanged({ ...mutation, patch: previousPatch, phase: 'rollback' })
+        setData(current => current && ({ ...current,
+          selections: current.selections.map(selection => selection.task_id === taskId && selection.selected_date === day
+            ? { ...selection, focused: previousFocused }
+            : selection),
         }))
-      }
-    } catch (cause) {
-      setData(previous)
-      toast.error(cause instanceof Error ? cause.message : 'Change was not saved')
-    }
+      },
+      persist: async () => {
+        const result = await updateTaskCompletedAction(taskId, completed, localDateKey())
+        const finalCompleted = result.recurring ? result.taskCompleted : completed
+        notifyTasksChanged({ ...mutation, patch: { completed: finalCompleted, ...(finalCompleted ? { focused: false } : {}) }, phase: 'committed' })
+        if (result.recurring) notifyTasksChanged()
+      },
+      onFailure: cause => toast.error(cause instanceof Error ? cause.message : 'Change was not saved'),
+      fields: ['completed', 'focused'],
+    })
   }
-  async function add(taskId: string) {
-    try {
-      await selectTaskForDay(taskId, day)
-      setData(current => current && ({ ...current, selections: [...current.selections.filter(s => !(s.task_id === taskId && s.selected_date === day)), { task_id: taskId, selected_date: day, focused: false }] }))
-    } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Task was not added') }
+  function add(taskId: string, onAdded?: () => void) {
+    const mutation = { taskId, day, selected: true, focused: false }
+    notifyTasksChanged({ ...mutation, phase: 'optimistic' })
+    let added = false
+    void clientMutationQueue.enqueue(`task:${taskId}`, {
+      rollback: () => notifyTasksChanged({ ...mutation, selected: false, phase: 'rollback' }),
+      persist: async () => { await selectTaskForDay(taskId, day); added = true; notifyTasksChanged({ ...mutation, phase: 'committed' }) },
+      onFailure: cause => toast.error(cause instanceof Error ? cause.message : 'Task was not added'),
+      fields: [`selected:${day}`],
+    }).then(() => { if (added) onAdded?.() })
   }
-  async function remove(taskId: string) {
-    const previous = data
-    setData(current => current && ({ ...current, selections: current.selections.filter(s => !(s.task_id === taskId && s.selected_date === day)) }))
-    try { await removeTaskFromDay(taskId, day) } catch (cause) { setData(previous); toast.error(cause instanceof Error ? cause.message : 'Task was not removed') }
+  function remove(taskId: string) {
+    const previousFocused = todaySelections.get(taskId)?.focused ?? false
+    const mutation = { taskId, day, selected: false }
+    notifyTasksChanged({ ...mutation, phase: 'optimistic' })
+    void clientMutationQueue.enqueue(`task:${taskId}`, {
+      rollback: () => notifyTasksChanged({ taskId, day, selected: true, focused: previousFocused, phase: 'rollback' }),
+      persist: async () => { await removeTaskFromDay(taskId, day); notifyTasksChanged({ ...mutation, phase: 'committed' }) },
+      onFailure: cause => toast.error(cause instanceof Error ? cause.message : 'Task was not removed'),
+      fields: [`selected:${day}`],
+    })
   }
-  async function retryAdd(taskId: string) {
-    try {
-      await selectTaskForDay(taskId, day)
-      setData(current => current && ({ ...current, selections: [...current.selections.filter(s => !(s.task_id === taskId && s.selected_date === day)), { task_id: taskId, selected_date: day, focused: false }] }))
+  function retryAdd(taskId: string) {
+    add(taskId, () => {
       setRetrySelection(null)
-      notifyTasksChanged()
       toast.success('Task added to Today')
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Task was not added')
-    }
+    })
   }
-  async function focus(taskId: string, focused: boolean) {
+  function focus(taskId: string, focused: boolean) {
     if (focused && [...todaySelections.values()].filter(selection => selection.focused).length >= 3) {
       toast.error('You can focus up to three tasks. Unpin one first.')
       return
     }
-    const previous = data
-    setData(current => current && ({ ...current, selections: current.selections.map(s => s.task_id === taskId && s.selected_date === day ? { ...s, focused } : s) }))
-    try { await setTaskFocused(taskId, day, focused) } catch (cause) { setData(previous); toast.error(cause instanceof Error ? cause.message : 'Focus was not changed') }
+    const mutation = { taskId, day, selected: true, focused }
+    notifyTasksChanged({ ...mutation, phase: 'optimistic' })
+    void clientMutationQueue.enqueue(`task:${taskId}`, {
+      rollback: () => notifyTasksChanged({ ...mutation, focused: !focused, phase: 'rollback' }),
+      persist: async () => { await setTaskFocused(taskId, day, focused); notifyTasksChanged({ ...mutation, phase: 'committed' }) },
+      onFailure: cause => toast.error(cause instanceof Error ? cause.message : 'Focus was not changed'),
+      fields: [`focused:${day}`],
+    })
   }
 
   const row = (task: TaskWithList, section: 'chosen' | 'yesterday' | 'suggestion' | 'completed') => {
     const focused = todaySelections.get(task.id)?.focused ?? false
     return <TaskItem key={task.id} task={task} lists={lists} currentListId={null} highlighted={false} shouldHideCompleted={false} isInbox={false} canReorder={false}
       handleOnComplete={completeTask}
-      handleOnRename={(id, title) => { if (!masterKey) return; optimisticTask(id, { title }, async () => renameTask(id, await encryptString(title, masterKey))) }}
-      handleOnDueDateChange={(id, due_date) => optimisticTask(id, { due_date }, () => updateTaskDueDate(id, due_date))}
-      handleOnNotesChange={(id, notes) => { if (!masterKey) return; optimisticTask(id, { notes }, async () => updateTaskNotes(id, await encryptString(notes, masterKey))) }}
-      handleOnDelete={(id) => optimisticTask(id, {}, async () => { await deleteTask(id); setData(current => current && ({ ...current, tasks: current.tasks.filter(t => t.id !== id) })) })}
+      handleOnRename={(id, title) => { if (!masterKey) return; optimisticTask(id, { title }, async () => renameTaskAction(id, await encryptString(title, masterKey))) }}
+      handleOnDueDateChange={(id, due_date) => optimisticTask(id, { due_date: due_date || null }, () => updateTaskDueDateAction(id, due_date))}
+      handleOnNotesChange={(id, notes) => { if (!masterKey) return; optimisticTask(id, { notes }, async () => updateTaskNotesAction(id, notes ? await encryptString(notes, masterKey) : '')) }}
+      handleOnDelete={deleteTaskOptimistically}
       leadingBadge={focused ? <span className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-accent"><Star className="size-3 fill-current" /> Focus</span> : undefined}
       trailingActions={section === 'chosen' ? <div className="flex gap-1">
         <Button variant="ghost" size="icon" className="size-8" aria-label={focused ? 'Unpin from focus' : 'Pin to focus'} onClick={() => focus(task.id, !focused)}>{focused ? <StarOff /> : <Star />}</Button>

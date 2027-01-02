@@ -6,11 +6,12 @@ import { toTaskWithList } from '@/lib/supabase/domain-mappers'
 import type { CreateTaskInput, UpdateTaskInput } from '@/types'
 import { normalizeDeadline } from '@/lib/task-form'
 import {
+  generateOccurrenceDateKeys,
   normalizeRecurrenceRule,
   occurrenceDateForCompletion,
 } from '@/lib/recurrence'
 import { populateNextScheduledOccurrence } from '@/lib/recurring-sessions'
-import { isDateKey, localDateKey } from '@/lib/today'
+import { addCalendarDays, isDateKey, localDateKey } from '@/lib/today'
 import type { Json } from '@/lib/supabase/database-types'
 import { normalizeItemColor, normalizeItemColorSource } from '@/lib/list-colors'
 
@@ -79,14 +80,22 @@ function normalizedTaskFields(input: CreateTaskInput) {
 }
 
 // Creates a task. The title and notes have already been encrypted in the browser.
-export async function createTask(input: CreateTaskInput) {
+export async function createTask(input: CreateTaskInput, expectedUserId?: string) {
   const supabase = await createClient()
 
   const {
     data: { user },
   } = await supabase.auth.getUser()
 
-  if (!user) throw new Error('Unauthorized')
+  if (!user || (expectedUserId && expectedUserId !== user.id)) throw new Error('Unauthorized')
+
+  const quickCaptureId = expectedUserId && input.id
+  const taskSelection = '*, list:lists(id, title, emoji, default_view, color), category:categories(id, list_id, color)' as const
+  if (quickCaptureId) {
+    const existing = await supabase.from('tasks').select(taskSelection).eq('id', quickCaptureId).eq('user_id', user.id).maybeSingle()
+    if (existing.error) throw new Error(existing.error.message)
+    if (existing.data) return toTaskWithList(existing.data)
+  }
 
   const fields = normalizedTaskFields(input)
   if (!fields.title) throw new Error('A task title is required.')
@@ -108,17 +117,18 @@ export async function createTask(input: CreateTaskInput) {
   }
 
   const taskQuery = input.id
-    ? supabase.from('tasks').upsert([task], { onConflict: 'id' })
+    ? supabase.from('tasks').upsert([task], { onConflict: 'id', ignoreDuplicates: Boolean(quickCaptureId) })
     : supabase.from('tasks').insert([task])
-  const { data, error } = await taskQuery
-    .select('*, list:lists(id, title, emoji, default_view, color), category:categories(id, list_id, color)')
-    .single()
+  const { data, error } = await taskQuery.select(taskSelection).maybeSingle()
 
   if (error) {
     throw new Error(error.message)
   }
 
-  if (input.focused) {
+  const taskId = data?.id ?? quickCaptureId
+  if (!taskId) throw new Error('Task could not be created.')
+
+  if (input.focused && data) {
     const { error: focusMutationError } = await supabase.rpc('set_task_focus', {
       p_task_id: data.id,
       p_focused: true,
@@ -135,8 +145,8 @@ export async function createTask(input: CreateTaskInput) {
 
   const { data: savedTask, error: savedTaskError } = await supabase
     .from('tasks')
-    .select('*, list:lists(id, title, emoji, default_view, color), category:categories(id, list_id, color)')
-    .eq('id', data.id)
+    .select(taskSelection)
+    .eq('id', taskId)
     .eq('user_id', user.id)
     .single()
 
@@ -207,6 +217,7 @@ export async function updateTask(input: UpdateTaskInput) {
 export type TaskCompletionResult = {
   recurring: boolean
   taskCompleted: boolean
+  completedAt?: string | null
   occurrenceDate?: string | null
   nextOccurrenceDate?: string | null
 }
@@ -215,6 +226,7 @@ export async function updateTaskCompleted(
   id: string,
   isCompleted: boolean,
   completionDate?: string | null,
+  targetOccurrenceDay?: string,
 ): Promise<TaskCompletionResult> {
   const supabase = await createClient()
 
@@ -241,14 +253,22 @@ export async function updateTaskCompleted(
       : localDateKey()
     const { data: existingOccurrences, error: occurrenceError } = await supabase
       .from('task_occurrences')
-      .select('id, occurrence_date, completed, skipped')
+      .select('id, occurrence_date, completed, skipped, cancelled')
       .eq('task_id', id)
       .eq('user_id', user.id)
       .order('occurrence_date')
 
     if (occurrenceError) throw new Error(occurrenceError.message)
 
-    const occurrenceDate = occurrenceDateForCompletion(rule, onDate, existingOccurrences)
+    const activeOccurrences = existingOccurrences.filter(occurrence => !occurrence.cancelled)
+    if (targetOccurrenceDay) {
+      const existing = existingOccurrences.find(occurrence => occurrence.occurrence_date === targetOccurrenceDay)
+      if (!isDateKey(targetOccurrenceDay) || existing?.cancelled || existing?.skipped || existing?.completed ||
+          (!existing && !generateOccurrenceDateKeys(rule, targetOccurrenceDay, addCalendarDays(targetOccurrenceDay, 1)).length)) {
+        throw new Error('This occurrence is no longer available.')
+      }
+    }
+    const occurrenceDate = targetOccurrenceDay ?? occurrenceDateForCompletion(rule, onDate, activeOccurrences)
 
     let savedOccurrenceId: string | null = null
     if (occurrenceDate) {
@@ -284,34 +304,39 @@ export async function updateTaskCompleted(
       : null
     const nextDate = nextOccurrence?.occurrence_date ?? null
 
-    const taskCompleted = !nextDate
-    const { error: taskStateError } = await supabase
+    const hasEarlierPending = targetOccurrenceDay && activeOccurrences.some(occurrence =>
+      occurrence.occurrence_date < targetOccurrenceDay && !occurrence.completed && !occurrence.skipped)
+    const taskCompleted = !nextDate && !hasEarlierPending
+    const { data: saved, error: taskStateError } = await supabase
       .from('tasks')
       .update({ completed: taskCompleted, ...(taskCompleted ? { focused: false } : {}) })
       .eq('id', id)
       .eq('user_id', user.id)
+      .select('*').single()
 
     if (taskStateError) throw new Error(taskStateError.message)
     revalidatePath('/')
     return {
       recurring: true,
       taskCompleted,
+      completedAt: saved.completed_at ?? null,
       occurrenceDate,
       nextOccurrenceDate: nextDate,
     }
   }
 
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from('tasks')
     .update({ completed: isCompleted, ...(isCompleted ? { focused: false } : {}) })
     .eq('id', id)
     .eq('user_id', user.id)
+    .select('*').single()
 
   if (error) {
     throw new Error(error.message)
   }
   revalidatePath('/')
-  return { recurring: Boolean(rule), taskCompleted: isCompleted }
+  return { recurring: Boolean(rule), taskCompleted: isCompleted, completedAt: saved.completed_at ?? null }
 }
 
 export async function renameTask(taskId: string, title: string) {
@@ -472,17 +497,13 @@ export async function reorderTasks(
     throw new Error('Unauthorized')
   }
 
-  await Promise.all(
-    updates.map(async ({ id, position }) => {
-      const { error } = await supabase
-        .from('tasks')
-        .update({ position })
-        .eq('id', id)
-        .eq('user_id', user.id)
-
-      if (error) {
-        throw new Error(error.message)
-      }
-    }),
-  )
+  const batchSize = 12
+  for (let offset = 0; offset < updates.length; offset += batchSize) {
+    const results = await Promise.allSettled(updates.slice(offset, offset + batchSize).map(async ({ id, position }) => {
+      const { error } = await supabase.from('tasks').update({ position }).eq('id', id).eq('user_id', user.id)
+      if (error) throw new Error(error.message)
+    }))
+    const failed = results.find(result => result.status === 'rejected')
+    if (failed?.status === 'rejected') throw failed.reason
+  }
 }

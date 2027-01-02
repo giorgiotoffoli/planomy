@@ -1,4 +1,6 @@
-import { getList, getListEvents, getListTasks, getUserLists } from '@/components/lists/queries'
+import { getListEvents, getUserLists } from '@/components/lists/queries'
+import { getTasks } from '@/components/tasks/queries'
+import { redirect } from 'next/navigation'
 import getCategories from '@/components/boards/queries'
 import TaskWorkspace from '@/components/layout/task-workspace'
 
@@ -14,21 +16,24 @@ export default async function ListPage({
   const { 'list-id': listId } = await params
   const { view } = await searchParams
 
-  const [tasks, events, lists, currentList, categories] = await Promise.all([
-    getListTasks(listId),
+  const lists = await getUserLists()
+  const currentList = lists.find(list => list.id === listId)
+  if (!currentList) redirect('/lists')
+
+  const [tasks, events, categories] = await Promise.all([
+    getTasks('workspace'),
     getListEvents(listId),
-    getUserLists(),
-    getList(listId),
     getCategories(listId),
   ])
 
-  const currentView = view === 'board' ? 'board' : 'list'
+  const currentView = view === 'board' || view === 'list' ? view : currentList.default_view
 
   return (
-    <TaskWorkspace
+    <TaskWorkspace key={listId}
     tasks={tasks}
     events={events}
       currentView={currentView}
+      workspaceView="inbox"
       listId={listId}
       lists={lists}
       categories={categories}

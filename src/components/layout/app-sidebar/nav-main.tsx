@@ -29,7 +29,7 @@ type Tab = {
 const tabs: Tab[] = [
   {
     title: 'Today',
-    link: '/home',
+    link: '/today',
     icon: <Sun />,
   },
   {

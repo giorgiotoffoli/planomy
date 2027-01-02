@@ -1,10 +1,15 @@
 import { TaskItem } from '../tasks/task-item/task-item'
 import { Category, List, TaskWithList } from '../../types'
 import type { ListColor } from '@/lib/list-colors'
+import type { TimeFormat } from '@/lib/calendar-preferences'
+import type { WorkspaceTiming } from '@/lib/tasks-workspace'
+import styles from './tasks-workspace.module.css'
 import { useSearchParams } from 'next/navigation'
 import { useId, type ReactNode } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { cn } from '@/lib/utils'
+import { ArrowDown, ArrowUp, Bell } from 'lucide-react'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import {
@@ -38,6 +43,18 @@ interface TaskListProps {
     direction: 'up' | 'down',
   ) => Promise<void>
   pageScroll?: boolean
+  compact?: boolean
+  onAddReminder?: (task: TaskWithList) => void
+  groups?: { key: string; title: string; tasks: TaskWithList[] }[]
+  workspaceRows?: {
+    timing: ReadonlyMap<string, WorkspaceTiming>
+    exitingTiming: ReadonlyMap<string, WorkspaceTiming>
+    showSources: boolean
+    exitingIds: ReadonlySet<string>
+    pendingCaptureIds: ReadonlySet<string>
+    pendingCompletionIds: ReadonlySet<string>
+    timeFormat: TimeFormat
+  }
 }
 
 interface TaskCategorySectionProps {
@@ -124,6 +141,10 @@ export default function TaskList({
   handleOnDeleteCategory,
   handleOnMoveCategory,
   pageScroll = false,
+  compact = false,
+  onAddReminder,
+  groups,
+  workspaceRows,
 }: TaskListProps) {
   const scope = useId()
 
@@ -147,9 +168,32 @@ export default function TaskList({
 
   function renderTasks(tasks: TaskWithList[]) {
     return (
-      <ul>
-        {tasks.map((task) => (
+      <ul className={compact && !canReorder && tasks.length > 75 ? styles.largeList : undefined}>
+        {tasks.map((task, index) => (
           <TaskItem
+            compact={compact}
+            extraMenuItems={<>
+              {onAddReminder && <DropdownMenuItem onSelect={() => onAddReminder(task)}>
+                <Bell aria-hidden="true" /> Set reminder
+              </DropdownMenuItem>}
+              {compact && canReorder && tasks.length > 1 && <>
+                <DropdownMenuItem disabled={index === 0} onSelect={() => handleOnReorder(task.id, tasks[index - 1].id)}>
+                  <ArrowUp aria-hidden="true" /> Move up
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={index === tasks.length - 1} onSelect={() => handleOnReorder(task.id, tasks[index + 1].id)}>
+                  <ArrowDown aria-hidden="true" /> Move down
+                </DropdownMenuItem>
+              </>}
+            </>}
+            workspaceRow={workspaceRows && {
+              timing: workspaceRows.timing.get(task.id) ?? workspaceRows.exitingTiming.get(task.id),
+              showSources: workspaceRows.showSources,
+              timeFormat: workspaceRows.timeFormat,
+              pendingCapture: workspaceRows.pendingCaptureIds.has(task.id),
+              pendingCompletion: workspaceRows.pendingCompletionIds.has(task.id),
+            }}
+            isExiting={workspaceRows?.exitingIds.has(task.id)}
+            canDrag={Boolean(workspaceRows && !task.completed)}
             highlighted={taskId === task.id}
             key={task.id}
             task={task}
@@ -173,12 +217,30 @@ export default function TaskList({
     )
   }
 
-  const tasklist = showCategorySections ? (
+  const groupedTasks = new Map<string | null, TaskWithList[]>()
+  if (showCategorySections) {
+    for (const task of localTasks) {
+      const key = task.category_id ?? null
+      const group = groupedTasks.get(key)
+      if (group) group.push(task)
+      else groupedTasks.set(key, [task])
+    }
+  }
+
+  const uncategorizedTasks = groupedTasks.get(null) ?? []
+  const tasklist = groups ? (
+    <div className={styles.taskGroups}>
+      {groups.map(group => (
+        <section key={group.key} aria-labelledby={`${scope}-${group.key}`}>
+          <h2 id={`${scope}-${group.key}`} data-overdue={group.key === 'overdue' || undefined}>{group.title}</h2>
+          {renderTasks(group.tasks)}
+        </section>
+      ))}
+    </div>
+  ) : showCategorySections ? (
     <div className="flex flex-col gap-7">
       {sortedCategories.map((category, categoryIndex) => {
-        const categoryTasks = localTasks.filter(
-          (task) => task.category_id === category.id,
-        )
+        const categoryTasks = groupedTasks.get(category.id) ?? []
 
         return (
           <TaskCategorySection
@@ -202,12 +264,12 @@ export default function TaskList({
 
       <TaskCategorySection
         category={null}
-        count={localTasks.filter((task) => task.category_id === null).length}
+        count={uncategorizedTasks.length}
         headingId="category-uncategorized"
         scope={scope}
         canDrop={canReorder && Boolean(handleOnChangeCategory)}
       >
-        {renderTasks(localTasks.filter((task) => task.category_id === null))}
+        {renderTasks(uncategorizedTasks)}
       </TaskCategorySection>
 
       <AddCategoryButton onCreate={handleOnCreateCategory!} listColor={listColor!} />
@@ -221,20 +283,16 @@ export default function TaskList({
     renderTasks(localTasks)
   )
 
+  const sortable = (
+    <SortableContext items={localTasks.map(task => task.id)} strategy={verticalListSortingStrategy} disabled={!canReorder}>
+      {tasklist}
+    </SortableContext>
+  )
+  if (compact && pageScroll) return sortable
   return (
     <div className={`flex flex-col sm:w-full ${pageScroll ? '' : 'h-full'}`}>
-      <div
-        className={
-          pageScroll ? 'pb-16' : 'flex-1 overflow-y-auto scroll-smooth pb-16'
-        }
-      >
-        <SortableContext
-          items={localTasks.map((task) => task.id)}
-          strategy={verticalListSortingStrategy}
-          disabled={!canReorder}
-        >
-          {tasklist}
-        </SortableContext>
+      <div className={pageScroll ? 'pb-16' : 'flex-1 overflow-y-auto scroll-smooth pb-16'}>
+        {sortable}
       </div>
     </div>
   )

@@ -156,7 +156,7 @@ export default function SearchModal({ setOpen }: SearchModalProps) {
               href={
                 task.list_id
                   ? `/lists/${task.list_id}?view=${task.list?.default_view}&task=${task.id}`
-                  : `/home?task=${task.id}`
+                  : `/today?task=${task.id}`
               }
               onClick={() => setOpen(false)}
             >

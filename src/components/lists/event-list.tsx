@@ -9,6 +9,8 @@ import type { CalendarEventWithList, Category, List } from '@/types'
 import EventDialog from '@/components/events/event-dialog'
 import { setEventListVisibility } from '@/components/events/actions'
 import { notifyEventsChanged } from '@/components/events/mutations'
+import { clientMutationQueue } from '@/lib/client-mutation-queue'
+import { cn } from '@/lib/utils'
 import { recurrenceLabel } from '@/lib/recurrence'
 import { eventColorStyle } from '@/lib/list-colors'
 
@@ -19,6 +21,7 @@ type EventListProps = {
   lists: List[]
   categories: Category[]
   listId: string
+  compact?: boolean
 }
 
 function eventDateLabel(event: CalendarEventWithList) {
@@ -32,10 +35,10 @@ function eventDateLabel(event: CalendarEventWithList) {
   return 'Event'
 }
 
-export default function EventList({ events, lists, categories, listId }: EventListProps) {
+export default function EventList({ events, lists, categories, listId, compact = false }: EventListProps) {
   const [editing, setEditing] = useState<CalendarEventWithList | null>(null)
   const [creating, setCreating] = useState(false)
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(!compact)
   const [showHidden, setShowHidden] = useState(false)
   const [savingEventId, setSavingEventId] = useState<string | null>(null)
 
@@ -44,14 +47,14 @@ export default function EventList({ events, lists, categories, listId }: EventLi
       setShowHidden(false)
       try {
         const saved = window.localStorage.getItem(`${OPEN_STORAGE_PREFIX}${listId}`)
-        setOpen(saved === null ? true : saved === 'true')
+        setOpen(saved === null ? !compact : saved === 'true')
       } catch {
-        setOpen(true)
+        setOpen(!compact)
       }
     }, 0)
 
     return () => window.clearTimeout(timeoutId)
-  }, [listId])
+  }, [compact, listId])
 
   const visibleEvents = events.filter((event) => event.show_in_list !== false)
   const hiddenEvents = events.filter((event) => event.show_in_list === false)
@@ -74,6 +77,7 @@ export default function EventList({ events, lists, categories, listId }: EventLi
     if (savingEventId) return
 
     setSavingEventId(event.id)
+    const previousVisibility = event.show_in_list ?? true
     notifyEventsChanged({
       eventId: event.id,
       showInList: visible,
@@ -81,16 +85,23 @@ export default function EventList({ events, lists, categories, listId }: EventLi
     })
 
     try {
-      await setEventListVisibility(event.id, visible)
-      notifyEventsChanged()
-      toast.success(visible ? 'Event shown in Lists' : 'Event hidden from Lists')
-    } catch (cause) {
-      notifyEventsChanged({
-        eventId: event.id,
-        showInList: !visible,
-        phase: 'rollback',
+      let persisted = false
+      await clientMutationQueue.enqueue(`event:${event.source_event_id ?? event.id}`, {
+        rollback: () => notifyEventsChanged({
+          eventId: event.id,
+          showInList: previousVisibility,
+          phase: 'rollback',
+        }),
+        persist: async () => {
+          await setEventListVisibility(event.id, visible)
+          persisted = true
+          notifyEventsChanged({ eventId: event.id, showInList: visible, phase: 'committed' })
+        },
+        onFailure: (cause) => toast.error(cause instanceof Error ? cause.message : 'Event visibility could not be saved.'),
+        fields: ['show_in_list'],
       })
-      toast.error(cause instanceof Error ? cause.message : 'Event visibility could not be saved.')
+      if (!persisted) return
+      toast.success(visible ? 'Event shown in Lists' : 'Event hidden from Lists')
     } finally {
       setSavingEventId(null)
     }
@@ -98,46 +109,43 @@ export default function EventList({ events, lists, categories, listId }: EventLi
 
   return (
     <section
-      className="rounded-2xl border border-indigo-200/70 bg-indigo-50/35 p-3 dark:border-indigo-400/20 dark:bg-indigo-500/5 sm:p-4"
+      className={compact ? 'border-b border-border-subtle' :
+        'rounded-2xl border border-indigo-200/70 bg-indigo-50/35 p-3 dark:border-indigo-400/20 dark:bg-indigo-500/5 sm:p-4'}
       aria-labelledby="list-events-heading"
     >
       <Collapsible open={open} onOpenChange={handleOpenChange}>
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              className="group flex min-w-0 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              aria-label={`${open ? 'Collapse' : 'Expand'} Events`}
-            >
-              <CalendarFold className="size-5 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
-              <h2 id="list-events-heading" className="font-heading text-lg font-semibold">Events</h2>
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200">
-                {visibleEvents.length}
-              </span>
-              <ChevronDown
-                className={`size-4 shrink-0 text-indigo-500 transition-transform duration-200 dark:text-indigo-300 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-          </CollapsibleTrigger>
+        <div className={cn('flex items-center justify-between gap-3', compact ? 'pb-1' : 'mb-2')}>
+          <h2 id="list-events-heading" className={compact ? 'text-sm font-medium' : 'font-heading text-lg font-semibold'}>
+            <CollapsibleTrigger asChild>
+              <button type="button"
+                className="flex min-h-8 min-w-0 items-center gap-2 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring/50">
+                {!compact && <CalendarFold className="size-5 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />}
+                <span>Events</span>
+                {visibleEvents.length > 0 && <span className="text-xs tabular-nums text-muted-foreground">{visibleEvents.length}</span>}
+                <ChevronDown
+                  className={cn('size-3.5 shrink-0 text-muted-foreground', open && 'rotate-180')}
+                  aria-hidden="true" />
+              </button>
+            </CollapsibleTrigger>
+          </h2>
 
           <div className="flex shrink-0 items-center gap-1">
-            {hiddenEvents.length ? (
+            {open && hiddenEvents.length ? (
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 aria-pressed={showHidden}
+                aria-label={showHidden ? 'Hide hidden events' : 'Show hidden events'}
                 title={showHidden ? 'Hide hidden events' : 'Show hidden events'}
                 onClick={() => setShowHidden((current) => !current)}
                 className="px-2 text-xs text-muted-foreground"
               >
                 {showHidden ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                 <span className="hidden sm:inline">{showHidden ? 'Hide hidden' : `${hiddenEvents.length} hidden`}</span>
-                <span className="sr-only">{showHidden ? 'Hide hidden events' : 'Show hidden events'}</span>
               </Button>
             ) : null}
-            <Button type="button" size="sm" variant="outline" onClick={() => setCreating(true)}>
+            <Button type="button" size="sm" variant={compact ? "ghost" : "outline"} onClick={() => setCreating(true)}>
               <Plus aria-hidden="true" />
               <span className="hidden sm:inline">Add event</span>
               <span className="sr-only sm:hidden">Add event</span>
@@ -147,7 +155,7 @@ export default function EventList({ events, lists, categories, listId }: EventLi
 
         <CollapsibleContent>
           {displayedEvents.length ? (
-            <ul className="divide-y divide-indigo-200/60 dark:divide-indigo-300/10">
+            <ul className={cn("divide-y", compact ? "divide-border-subtle" : "divide-indigo-200/60 dark:divide-indigo-300/10")}>
               {displayedEvents.map((event) => {
                 const hidden = event.show_in_list === false
                 const saving = savingEventId === event.id
@@ -156,12 +164,13 @@ export default function EventList({ events, lists, categories, listId }: EventLi
                   <li key={event.id} className={`group flex items-start gap-2 ${hidden ? 'opacity-60' : ''}`}>
                     <button
                       type="button"
-                      className="flex min-w-0 flex-1 items-start gap-3 px-2 py-3 text-left hover:bg-indigo-100/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 dark:hover:bg-indigo-500/10"
+                      className={cn('flex min-w-0 flex-1 items-start gap-3 text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50',
+                        compact ? 'px-1 py-2 hover:bg-surface-hover' : 'px-2 py-3 hover:bg-indigo-100/40 dark:hover:bg-indigo-500/10')}
                       onClick={() => setEditing(event)}
                     >
                       <span
                         className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border bg-(--list-color)/10 text-(--list-color)"
-                        style={eventColorStyle(event.color, event.category?.color, event.list?.color)}
+                        style={eventColorStyle(event.color, event.category?.color, event.list?.color, event.color_source, `event:${event.source_event_id ?? event.id}`)}
                       >
                         <CalendarFold className="size-4" aria-hidden="true" />
                       </span>
@@ -201,17 +210,8 @@ export default function EventList({ events, lists, categories, listId }: EventLi
                 )
               })}
             </ul>
-          ) : events.length ? (
-            <div className="rounded-xl border border-dashed border-indigo-200/80 px-4 py-5 text-center text-sm text-muted-foreground dark:border-indigo-300/15">
-              All events are hidden from this widget.
-              <Button type="button" variant="link" size="sm" onClick={() => setShowHidden(true)}>
-                Show hidden events
-              </Button>
-            </div>
           ) : (
-            <p className="rounded-xl border border-dashed border-indigo-200/80 px-4 py-5 text-center text-sm text-muted-foreground dark:border-indigo-300/15">
-              No events in this List yet.
-            </p>
+            <p className="px-1 py-2 text-sm text-muted-foreground">All events are hidden from this list.</p>
           )}
         </CollapsibleContent>
       </Collapsible>

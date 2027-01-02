@@ -494,6 +494,50 @@ export type Database = {
           },
         ]
       }
+      reminders: {
+        Row: {
+          created_at: string
+          dismissed_at: string | null
+          encrypted_title: string
+          id: string
+          notified_at: string | null
+          notify_at: string
+          task_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          dismissed_at?: string | null
+          encrypted_title: string
+          id?: string
+          notified_at?: string | null
+          notify_at: string
+          task_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          dismissed_at?: string | null
+          encrypted_title?: string
+          id?: string
+          notified_at?: string | null
+          notify_at?: string
+          task_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reminders_owned_task"
+            columns: ["task_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       task_occurrences: {
         Row: {
           cancelled: boolean
@@ -544,6 +588,7 @@ export type Database = {
       tasks: {
         Row: {
           completed: boolean
+          completed_at: string | null
           created_at: string | null
           due_date: string | null
           due_time: string | null
@@ -562,6 +607,7 @@ export type Database = {
         }
         Insert: {
           completed?: boolean
+          completed_at?: string | null
           created_at?: string | null
           due_date?: string | null
           due_time?: string | null
@@ -580,6 +626,7 @@ export type Database = {
         }
         Update: {
           completed?: boolean
+          completed_at?: string | null
           created_at?: string | null
           due_date?: string | null
           due_time?: string | null
@@ -660,6 +707,7 @@ export type Database = {
           excluded_home_list_ids: string[]
           included_home_category_ids: string[]
           show_unsorted_on_home: boolean
+          tasks_list_order: string[]
           time_format: string
           updated_at: string
           user_id: string
@@ -671,6 +719,7 @@ export type Database = {
           excluded_home_list_ids?: string[]
           included_home_category_ids?: string[]
           show_unsorted_on_home?: boolean
+          tasks_list_order?: string[]
           time_format?: string
           updated_at?: string
           user_id?: string
@@ -682,6 +731,7 @@ export type Database = {
           excluded_home_list_ids?: string[]
           included_home_category_ids?: string[]
           show_unsorted_on_home?: boolean
+          tasks_list_order?: string[]
           time_format?: string
           updated_at?: string
           user_id?: string
@@ -699,6 +749,10 @@ export type Database = {
       }
       delete_category: {
         Args: { p_category_id: string; p_list_id: string }
+        Returns: undefined
+      }
+      delete_tasks_workspace_list: {
+        Args: { p_list_id: string }
         Returns: undefined
       }
       set_daily_task_focus: {

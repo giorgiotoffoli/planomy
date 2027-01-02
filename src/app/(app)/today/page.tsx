@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation'
+import HomePlanner from '@/components/home/home-planner'
 
-export default async function TodayPage() {
-  redirect('/home')
+export default function TodayPage() {
+  return <HomePlanner />
 }

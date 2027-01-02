@@ -41,7 +41,7 @@ export async function signIn(formData: FormData) {
     redirect(`/auth?mode=signin&message=${encodeURIComponent(error.message)}`)
   }
   await supabase.auth.updateUser({ data: { account_password_set: true } }).catch(() => {})
-  redirect('/home')
+  redirect('/today')
 }
 
 export async function signInWithGoogle() {

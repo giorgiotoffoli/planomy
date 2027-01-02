@@ -8,14 +8,18 @@ import TaskDetail from './task-details'
 import { cn } from '@/lib/utils'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import type {
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-  ReactNode,
+import {
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react'
-import { GripVertical } from 'lucide-react'
+import { Ellipsis, GripVertical } from 'lucide-react'
 import type { TaskOccurrenceContext } from '@/components/tasks/task-form/task-occurrence-context'
 import { inheritedColorStyle } from '@/lib/list-colors'
+import type { TimeFormat } from '@/lib/calendar-preferences'
+import type { WorkspaceTiming } from '@/lib/tasks-workspace'
+import styles from './task-row.module.css'
 
 export const TASK_EXIT_ANIMATION_MS = 300
 
@@ -56,6 +60,13 @@ interface TaskItemProps {
   dragId?: string
   dragDisabled?: boolean
   isExiting?: boolean
+  workspaceRow?: {
+    timing?: WorkspaceTiming
+    showSources: boolean
+    timeFormat: TimeFormat
+    pendingCapture: boolean
+    pendingCompletion: boolean
+  }
   categories?: Category[]
   showCategory?: boolean
   handleOnChangeCategory?: (
@@ -95,10 +106,13 @@ export function TaskItem({
   dragId,
   dragDisabled = false,
   isExiting = false,
+  workspaceRow,
   categories,
   showCategory = false,
   handleOnChangeCategory,
 }: TaskItemProps) {
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const pendingCapture = Boolean(workspaceRow?.pendingCapture)
   const {
     attributes,
     listeners,
@@ -112,9 +126,9 @@ export function TaskItem({
     disabled: {
       draggable:
         task.id.startsWith('temp-') ||
-        dragDisabled ||
+        dragDisabled || isExiting || pendingCapture ||
         (!canReorder && !canDrag && !wholeRowDraggable),
-      droppable: !canReorder,
+      droppable: !canReorder || isExiting || pendingCapture,
     },
     data: {
       kind: 'task',
@@ -156,6 +170,9 @@ export function TaskItem({
     <li
       ref={setNodeRef}
       style={style}
+      data-task-workspace-row={workspaceRow ? task.id : undefined}
+      data-exiting={workspaceRow && isExiting ? true : undefined}
+      aria-busy={pendingCapture || workspaceRow?.pendingCompletion || undefined}
       {...(wholeRowDraggable ? attributes : {})}
       {...(wholeRowDraggable ? rowListeners : {})}
       role={wholeRowDraggable ? 'listitem' : undefined}
@@ -163,15 +180,17 @@ export function TaskItem({
       aria-roledescription={wholeRowDraggable ? 'draggable task' : undefined}
       className={cn(
         'group border-b border-border/80 hover:bg-surface-hover',
+        workspaceRow && styles.row,
         dense && 'border-b-0',
         wholeRowDraggable && 'cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
         isDragging && 'cursor-grabbing opacity-50',
-        highlighted && 'animate-pulse border-2 border-blue-400',
+        highlighted && 'bg-accent-soft inset-ring inset-ring-primary/50',
       )}
     >
       <div
+        inert={workspaceRow && (isExiting || pendingCapture) ? true : undefined}
         className={cn(
-          'grid overflow-hidden transition-[grid-template-rows,opacity] duration-300 ease-out',
+          'grid overflow-hidden transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none',
           shouldAnimateExit
             ? 'pointer-events-none grid-rows-[0fr] opacity-0'
             : 'grid-rows-[1fr] opacity-100',
@@ -183,8 +202,10 @@ export function TaskItem({
               'grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 px-3',
               homeWidgetStyle
                 ? 'items-start gap-x-2 px-0 py-1.5'
-                : dense
-                  ? 'py-1.5'
+                : workspaceRow
+                  ? 'gap-x-2 py-1.5'
+                  : dense
+                    ? 'py-1.5'
                   : compact
                     ? 'py-2.5'
                     : 'py-3',
@@ -202,6 +223,7 @@ export function TaskItem({
                   ref={setActivatorNodeRef}
                   {...attributes}
                   {...listeners}
+                  disabled={pendingCapture || isExiting}
                   aria-label={canReorder ? `Drag ${task.title} to reorder or schedule` : `Drag ${task.title} to schedule`}
                   className="touch-none cursor-grab rounded text-muted-foreground focus-visible:ring-2"
                 >
@@ -210,6 +232,7 @@ export function TaskItem({
               )}
               <TaskCheckbox
                 task={displayTask}
+                disabled={workspaceRow && (pendingCapture || isExiting || workspaceRow.pendingCompletion)}
                 handleOnComplete={handleOnComplete}
               />
             </div>
@@ -217,11 +240,12 @@ export function TaskItem({
             <div
               className={cn(
                 'min-w-0',
+                workspaceRow && styles.content,
                 homeWidgetStyle && 'text-sm font-medium leading-tight [&>div]:text-xs [&>div]:font-normal',
               )}
             >
               {leadingBadge}
-              <TaskTitle task={displayTask} handleOnRename={handleOnRename} />
+              <TaskTitle task={displayTask} handleOnRename={handleOnRename} workspaceRow={Boolean(workspaceRow)} disabled={pendingCapture || isExiting} />
 
               <TaskDetail
                 task={displayTask}
@@ -232,6 +256,7 @@ export function TaskItem({
                 showAddToList={showAddToList}
                 categories={categories}
                 showCategory={showCategory}
+                workspaceRow={workspaceRow && { ...workspaceRow, openDetails: () => setDetailsOpen(true) }}
               />
             </div>
             {/* Right side content */}
@@ -255,15 +280,20 @@ export function TaskItem({
                 categories={categories}
                 occurrence={occurrence}
                 extraItems={extraMenuItems}
+                confirmDeletion={Boolean(workspaceRow)}
+                detailsOpen={workspaceRow ? detailsOpen : undefined}
+                onDetailsOpenChange={workspaceRow ? setDetailsOpen : undefined}
                 handleOnChangeCategory={handleOnChangeCategory}
               >
                 <Button
                   variant="ghost"
                   size="icon"
                   aria-label={`Actions for ${task.title}`}
+                  data-task-workspace-menu={workspaceRow ? true : undefined}
+                  disabled={pendingCapture || isExiting}
                   className="h-7 w-7 shrink-0 cursor-pointer"
                 >
-                  ⋯
+                  {workspaceRow ? <Ellipsis /> : '⋯'}
                 </Button>
               </TaskEditDropdown>
             </div>{' '}

@@ -751,7 +751,7 @@ export default function CalendarPage({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="calendar-page flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <CalendarHeader
         rangeLabel={rangeLabel}
         viewMode={viewMode}
@@ -760,10 +760,10 @@ export default function CalendarPage({
           onCreate={() => setCreateEventRequest((current) => ({ id: (current?.id ?? 0) + 1 }))}
       />
       <div
-        className="flex min-h-0 flex-1 flex-col bg-surface pb-2 pt-2 sm:pb-3 lg:pb-4"
+        className="flex min-h-0 flex-1 flex-col bg-background pb-2 pt-2 sm:pb-3 lg:pb-4"
         aria-busy={dueTasks === null}
       >
-        <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface">
+        <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-background">
           <CalendarView
             viewMode={viewMode}
             command={command}

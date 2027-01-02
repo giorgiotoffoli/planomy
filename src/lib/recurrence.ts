@@ -311,6 +311,7 @@ export function generateOccurrenceDateKeys(
   rule: RecurrenceRule,
   rangeStart: string,
   rangeEnd: string,
+  limit = Infinity,
 ) {
   const start = dateFromKey(rangeStart)
   const end = dateFromKey(rangeEnd)
@@ -329,7 +330,7 @@ export function generateOccurrenceDateKeys(
   let occurrenceCount = 0
   // A bounded local-date loop is deliberate: it handles DST changes without
   // converting date-only recurrence rules through UTC.
-  while (cursor < end) {
+  while (cursor < end && result.length < limit) {
     const key = dateKey(cursor)
     if (recurrenceMatchesDate(normalized, key)) {
       occurrenceCount += 1
@@ -412,7 +413,7 @@ export function occurrenceIsActionable(occurrence: Pick<TaskOccurrence, 'complet
 export function nextOccurrenceDate(rule: RecurrenceRule, fromDate: string) {
   const next = addCalendarDays(fromDate, 1)
   const end = addCalendarDays(next, 366 * Math.max(1, rule.interval ?? 1))
-  return generateOccurrenceDateKeys(rule, next, end)[0] ?? null
+  return generateOccurrenceDateKeys(rule, next, end, 1)[0] ?? null
 }
 
 /** Pick the occurrence the web completion flow consumes for a recurring task. */

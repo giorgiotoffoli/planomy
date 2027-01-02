@@ -16,6 +16,9 @@ import { createEvent, updateEvent, updateEventOccurrenceWithScope, updateEventTi
 import { notifyEventsChanged } from '@/components/events/mutations'
 import EventDialog from '@/components/events/event-dialog'
 import { createBlankNote } from '@/components/notes/note-creation'
+import { useReminders } from '@/components/reminders/reminders-provider'
+import { TimelineReminderPin, TimelineReminderStrip } from '@/components/reminders/timeline-reminders'
+import { placeDayReminders } from '@/lib/reminders'
 import { useCalendarPreferences } from '@/components/settings/calendar-preferences-provider'
 import { changeTaskCategory as changeTaskCategoryAction, createTask, deleteTask as deleteTaskAction, renameTask as renameTaskAction, updateTaskCompleted, updateTaskDueDate as updateTaskDueDateAction, updateTaskNotes as updateTaskNotesAction } from '@/components/tasks/actions'
 import { notifyTasksChanged } from '@/components/tasks/mutations'
@@ -92,6 +95,8 @@ export default function HomePlanner() {
   const day = selectedDay ?? today
   const viewingToday = day === today
   const { data, error, refresh } = useHomeTimeline(day, timeZone)
+  const { reminders } = useReminders()
+  const [openTaskSections, setOpenTaskSections] = useState<Record<string, boolean>>({})
   const [capture, setCapture] = useState<CaptureContext | null>(null)
   const [editingTask, setEditingTask] = useState<TaskEdit | null>(null)
   const [editingEvent, setEditingEvent] = useState<EventEdit | null>(null)
@@ -761,6 +766,7 @@ export default function HomePlanner() {
       currentListId={null} isInbox={false} highlighted={false} shouldHideCompleted={false}
       canReorder={false} canDrag={!task.completed}
       compact homeWidgetStyle dense showCategory
+      trailingActions={<TimelineReminderPin reminders={dayReminders.badges.get(`${section}:${task.id}`)} timeFormat={timeFormat} />}
       occurrence={occurrenceContext({ entry })}
       handleOnComplete={(_, completed) => complete(entry, completed)}
       handleOnRename={(id, title) => {
@@ -810,6 +816,14 @@ export default function HomePlanner() {
   const completed = sections?.anytime.filter(entry => entry.task.completed) ?? []
   const expandedAnytime = expandedAnytimeDay === day
   const visibleAnytime = expandedAnytime ? anytime : anytime.slice(0, 5)
+  const dayReminders = placeDayReminders(reminders, day, [
+    ...(timeline?.activities.flatMap(item => item.kind === 'task'
+      ? [{ id: item.id, taskId: item.block.task_id, startsAt: item.start }] : []) ?? []),
+    ...visibleAnytime.map(({ task }) => ({ id: `anytime:${task.id}`, taskId: task.id })),
+    ...(openTaskSections.completed ? completed.map(({ task }) => ({ id: `anytime:${task.id}`, taskId: task.id })) : []),
+    ...(openTaskSections.unscheduled ? sections?.unscheduled.map(({ task }) => ({ id: `unscheduled:${task.id}`, taskId: task.id })) ?? [] : []),
+    ...(openTaskSections.overdue && viewingToday ? sections?.overdue.map(({ task }) => ({ id: `overdue:${task.id}`, taskId: task.id })) ?? [] : []),
+  ])
   const lists = data?.lists ?? []
   const categories = data?.categories ?? []
   const anytimeLabel = viewingToday ? 'Anytime today' : 'Anytime'
@@ -876,7 +890,8 @@ export default function HomePlanner() {
                 <>
                   <TimelineAllDay allDay={timeline.allDay} pastDay={day < today} timeFormat={timeFormat}
                     onEvent={event => setEditingEvent({ event })} />
-                  <DailyTimeline key={day + ':' + positionRequest} timeline={timeline} day={day} trackRef={timelineTrackRef} dragPointer={dragPointer} clock={clock} timeFormat={timeFormat}
+                  <TimelineReminderStrip clusters={dayReminders.standalone} timeFormat={timeFormat} />
+                  <DailyTimeline key={day + ':' + positionRequest} timeline={timeline} reminderBadges={dayReminders.badges} day={day} trackRef={timelineTrackRef} dragPointer={dragPointer} clock={clock} timeFormat={timeFormat}
                     onEvent={event => setEditingEvent({ event })}
                     onEdit={block => setEditingTask({ entry: { task: block.task, occurrence: block.occurrence ?? undefined }, block })}
                     onComplete={block => complete({ task: block.task, occurrence: block.occurrence ?? undefined }, !block.task.completed)}
@@ -907,7 +922,11 @@ export default function HomePlanner() {
                     aria-controls="home-anytime-tasks" onClick={() => setExpandedAnytimeDay(expandedAnytime ? null : day)}>
                     {expandedAnytime ? 'Show fewer' : `Show all ${anytime.length} tasks`}
                   </Button>}
-                  {!!completed.length && <details className={`mt-3 ${styles.sectionDetails}`}>
+                  {!!completed.length && <details className={`mt-3 ${styles.sectionDetails}`}
+                    onToggle={event => {
+                      const { open } = event.currentTarget
+                      setOpenTaskSections(current => ({ ...current, completed: open }))
+                    }}>
                     <summary className="cursor-pointer text-sm text-muted-foreground">Completed ({completed.length})</summary>
                     <ul className={`mt-1 ${styles.taskRows}`}>{completed.map(entry => renderTask(entry, 'anytime'))}</ul>
                   </details>}
@@ -915,7 +934,11 @@ export default function HomePlanner() {
 
                 {sections && <section aria-label="Tasks to plan" className="space-y-2">
                   <UnscheduledDropTarget>
-                    <details className={`group border-y py-2.5 ${styles.sectionDetails}`}>
+                    <details className={`group border-y py-2.5 ${styles.sectionDetails}`}
+                      onToggle={event => {
+                        const { open } = event.currentTarget
+                        setOpenTaskSections(current => ({ ...current, unscheduled: open }))
+                      }}>
                       <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
                         <Inbox className="size-4 text-muted-foreground" aria-hidden="true" />
                         Unscheduled tasks <span className="text-xs tabular-nums text-muted-foreground">{sections.unscheduled.length}</span>
@@ -925,7 +948,11 @@ export default function HomePlanner() {
                         <p className="mt-2 text-sm text-muted-foreground">No unplanned tasks.</p>}
                     </details>
                   </UnscheduledDropTarget>
-                  {viewingToday && sections.overdue.length > 0 && <details className={styles.sectionDetails}>
+                  {viewingToday && sections.overdue.length > 0 && <details className={styles.sectionDetails}
+                    onToggle={event => {
+                      const { open } = event.currentTarget
+                      setOpenTaskSections(current => ({ ...current, overdue: open }))
+                    }}>
                     <summary className="cursor-pointer text-sm text-muted-foreground">Overdue ({sections.overdue.length})</summary>
                     <ul className={`mt-1 ${styles.taskRows}`}>{sections.overdue.map(entry => renderTask(entry, 'overdue'))}</ul>
                   </details>}

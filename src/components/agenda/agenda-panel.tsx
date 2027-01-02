@@ -24,10 +24,12 @@ import { projectCalendarItems } from '@/lib/calendar-items'
 import { AGENDA_SLOT_MINUTES, shiftDay } from '@/lib/agenda'
 import { formatHour } from '@/lib/calendar-preferences'
 import { localDateKey } from '@/lib/today'
+import { clientMutationQueue } from '@/lib/client-mutation-queue'
 import type { CalendarRangeInput } from '@/lib/events'
 import type { AgendaBlock, TaskWithList } from '@/types'
 import { updateTaskOccurrenceSkipped, updateTaskOccurrenceTimingWithScope } from '@/components/tasks/recurrence-actions'
 import { notifyTasksChanged } from '@/components/tasks/mutations'
+import { notifyPlanTimeChanged } from './mutations'
 import { useAgenda } from './agenda-provider'
 import {
   getHomeAgendaTarget,
@@ -116,7 +118,7 @@ export default function AgendaPanel() {
     () => false,
   )
   const pathname = usePathname()
-  const homeCompact = pathname === '/home' && !desktop
+  const homeCompact = pathname === '/today' && !desktop
   const homeAgendaTarget = useSyncExternalStore(
     subscribeToHomeAgendaTarget,
     getHomeAgendaTarget,
@@ -382,22 +384,34 @@ function PlannerCalendar({
   }, [isToday])
   async function schedule(task: TaskWithList, startsAt: Date, endsAt: Date | null, sessionId?: string, occurrenceId?: string | null, sessionIndex?: number | null, scope: RecurrenceScope = 'this') {
     if (scope !== 'this' && occurrenceId && sessionId) {
-      try {
-        await updateTaskOccurrenceTimingWithScope({
-          taskId: task.id,
-          occurrenceId,
-          sessionId,
-          sessionIndex,
-          startsAt: startsAt.toISOString(),
-          endsAt: endsAt?.toISOString() ?? null,
-          scope,
-        })
-        await reload()
-        return true
-      } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : "Couldn't update recurring schedule.")
-        return false
-      }
+      const previous = blocks.find(block => (block.id ?? `${block.task_id}:${block.starts_at}`) === sessionId) ?? null
+      const optimistic = previous
+        ? { ...previous, starts_at: startsAt.toISOString(), ends_at: endsAt?.toISOString() ?? null }
+        : null
+      if (optimistic) notifyPlanTimeChanged('agenda', { action: 'upsert', taskId: task.id, block: optimistic, phase: 'optimistic' })
+      let persisted = false
+      await clientMutationQueue.enqueue(`task:${task.id}`, {
+        rollback: () => {
+          if (previous) notifyPlanTimeChanged('agenda', { action: 'upsert', taskId: task.id, block: previous, phase: 'rollback' })
+        },
+        persist: async () => {
+          await updateTaskOccurrenceTimingWithScope({
+            taskId: task.id,
+            occurrenceId,
+            sessionId,
+            sessionIndex,
+            startsAt: startsAt.toISOString(),
+            endsAt: endsAt?.toISOString() ?? null,
+            scope,
+          })
+          persisted = true
+          notifyPlanTimeChanged('agenda')
+          await reload()
+        },
+        onFailure: cause => toast.error(cause instanceof Error ? cause.message : "Couldn't update recurring schedule."),
+        fields: ['planTime', 'recurrence_rule'],
+      })
+      return persisted
     }
     return save(task, startsAt.getTime(), endsAt?.getTime() ?? null, sessionId)
   }

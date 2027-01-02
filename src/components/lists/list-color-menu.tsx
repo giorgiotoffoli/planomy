@@ -24,7 +24,7 @@ export function ListColorMenu({
 }: {
   listId: string
   color: ListColor
-  onChange: (color: ListColor) => void
+  onChange?: (color: ListColor) => void
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -33,7 +33,7 @@ export function ListColorMenu({
     if (nextColor === color || isPending) return
 
     const previous = color
-    onChange(nextColor)
+    onChange?.(nextColor)
     notifyListsChanged({
       listId,
       color: nextColor,
@@ -45,7 +45,7 @@ export function ListColorMenu({
         notifyListsChanged()
         router.refresh()
       } catch (cause) {
-        onChange(previous)
+        onChange?.(previous)
         notifyListsChanged({
           listId,
           color: previous,

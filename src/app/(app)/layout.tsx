@@ -7,6 +7,7 @@ import { getOnboardingState } from '@/components/onboarding/actions'
 import { redirect } from 'next/navigation'
 import { getUserLists } from '@/components/lists/queries'
 import { WorkspaceContent, WorkspaceDock } from '@/components/layout/workspace-dock'
+import { RemindersProvider } from '@/components/reminders/reminders-provider'
 import dockStyles from '@/components/layout/workspace-dock.module.css'
 
 export default async function AppLayout({
@@ -23,11 +24,13 @@ export default async function AppLayout({
     <E2EEProvider userId={onboarding.userId}>
       <SidebarProvider className={dockStyles.workspace}>
         <E2EEGate initialKeychain={onboarding.keychain}>
-          <AppSidebar lists={lists} />
-          <SidebarInset className="min-w-0 p-0">
-            <AgendaProvider><WorkspaceContent>{children}</WorkspaceContent></AgendaProvider>
-          </SidebarInset>
-          <WorkspaceDock lists={lists} />
+          <RemindersProvider key={onboarding.userId}>
+            <AppSidebar lists={lists} />
+            <SidebarInset className="min-w-0 p-0">
+              <AgendaProvider><WorkspaceContent>{children}</WorkspaceContent></AgendaProvider>
+            </SidebarInset>
+            <WorkspaceDock userId={onboarding.userId} />
+          </RemindersProvider>
         </E2EEGate>
       </SidebarProvider>
     </E2EEProvider>

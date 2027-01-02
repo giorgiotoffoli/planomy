@@ -192,7 +192,7 @@ export default function AgendaProvider({ children }: { children: ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const plannerAvailable =
-    pathname !== '/home' && pathname !== '/calendar' && !pathname.startsWith('/calendar/')
+    pathname !== '/today' && pathname !== '/calendar' && !pathname.startsWith('/calendar/')
   const [open, setOpenState] = useState(false)
   const [day, setDay] = useState(() => localDateKey())
   const systemDayRef = useRef(localDateKey())

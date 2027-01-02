@@ -36,6 +36,8 @@ type ScopeTaskRow = {
   due_time: string | null
   focused: boolean
   recurrence_rule: unknown
+  color: string | null
+  color_source: string | null
 }
 
 async function loadScopeTask(
@@ -45,7 +47,7 @@ async function loadScopeTask(
 ) {
   const { data, error } = await supabase
     .from('tasks')
-    .select('id, user_id, title, notes, list_id, category_id, due_date, due_time, focused, recurrence_rule')
+    .select('id, user_id, title, notes, list_id, category_id, due_date, due_time, focused, recurrence_rule, color, color_source')
     .eq('id', taskId)
     .eq('user_id', userId)
     .maybeSingle()
@@ -82,6 +84,8 @@ function scopeTaskInput(task: ScopeTaskRow, repeatRule: RecurrenceRule | null): 
     dueTime: task.due_time,
     focused: task.focused,
     repeatRule,
+    color: task.color as CreateTaskInput['color'],
+    colorSource: task.color_source as CreateTaskInput['colorSource'],
   }
 }
 
